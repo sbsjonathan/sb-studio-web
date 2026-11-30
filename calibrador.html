@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171819">
+  <title>CALIBRADOR STUDIO</title>
+  <meta name="application-name" content="CALIBRADOR STUDIO">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CALIBRADOR STUDIO">
+  <link rel="manifest" id="app-manifest">
+  <link rel="apple-touch-icon" href="assets/sb-apple-touch.png">
+  <link rel="icon" href="assets/sb-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="calibrador.css?v=salvar">
+  <script defer src="media.js"></script>
+  <script defer src="projection.js"></script>
+  <script defer src="mockup.js?v=posicao"></script>
+  <script defer src="views.js"></script>
+  <script defer src="studio-package.js?v=posicao"></script>
+  <script defer src="corel-engine.js"></script>
+  <script defer src="corel-art.js?v=posicao"></script>
+  <script defer src="corel-import.js?v=posicao"></script>
+  <script defer src="corel-uniformes.js"></script>
+  <script defer src="assets/corel-uniformes/arquivos.js"></script>
+  <script defer src="calibrador-transform.js"></script>
+  <script defer src="calibrador.js?v=salvar"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+    <symbol id="ico-back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7m-7-7h17"/></symbol>
+    <symbol id="ico-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="ico-open" viewBox="0 0 24 24"><path d="M3 18V5h6l2 3h10v3M3 19l3-8h15l-3 8Z"/></symbol>
+    <symbol id="ico-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="ico-add" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="ico-layers" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/></symbol>
+    <symbol id="ico-remove" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13m-8 4v5m4-5v5"/></symbol>
+    <symbol id="ico-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
+    <symbol id="ico-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m6-18v18M3 9h18M3 15h18"/></symbol>
+    <symbol id="ico-move" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4m12-8 4 4-4 4"/></symbol>
+    <symbol id="ico-undo" viewBox="0 0 24 24"><path d="M4 10h10a6 6 0 0 1 0 12M4 10l5-5M4 10l5 5" transform="translate(0 -2)"/></symbol>
+    <symbol id="ico-redo" viewBox="0 0 24 24"><path d="M20 10H10a6 6 0 0 0 0 12m10-12-5-5m5 5-5 5" transform="translate(0 -2)"/></symbol>
+  </svg>
+  <header class="top">
+    <div class="shell top-inner">
+      <div class="brand"><a class="return" href="index.html" aria-label="Voltar ao SB STUDIO"><svg aria-hidden="true"><use href="#ico-back"/></svg>SB STUDIO</a><h1>CALIBRADOR <span>STUDIO</span></h1></div>
+      <button id="save" class="primary" type="button" title="Baixar a edição em .sbestampa" aria-keyshortcuts="Control+S Meta+S"><svg aria-hidden="true"><use href="#ico-save"/></svg>Salvar edição</button>
+    </div>
+    <div class="shell save-notice" id="save-notice" role="status" aria-live="polite"></div>
+  </header>
+  <main class="shell">
+    <input id="package-file" class="visually-hidden" type="file" accept=".sbestampa,application/json,.cdr" tabindex="-1">
+    <input id="image-files" class="visually-hidden" type="file" accept=".cdr,application/vnd.corel-draw,image/png,image/jpeg,image/webp,image/svg+xml,.svg" multiple tabindex="-1">
+    <div class="project-row"><label class="project-name">Nome do pacote<input id="package-name" type="text" maxlength="120" autocomplete="off" placeholder="Nome da estampa"></label><span class="file-status" id="file-status">Novo pacote</span><button type="button" id="new-package" class="new-package" aria-label="Criar novo pacote"><svg><use href="#ico-add"/></svg>Novo pacote</button><div class="file-actions"><button id="open" type="button"><svg><use href="#ico-open"/></svg>Abrir pacote</button><button id="save-folder" type="button" hidden>Salvar na pasta…</button></div></div>
+    <div class="work">
+      <section class="scene" aria-label="Calibração visual">
+        <div class="scene-toolbar"><label>Modelo<select id="model"></select></label><label>Peça<select id="garment"><option value="short">Manga curta</option><option value="long">Manga longa</option><option value="jacket">Casaco</option></select></label></div>
+        <div class="stage" id="stage"><div class="plane" id="plane"><canvas id="preview" width="1536" height="1024" aria-label="Mapa de posicionamento na roupa"></canvas>
+          <div class="guides" id="guides" tabindex="0" role="group" aria-label="Posicionamento. Use as setas para mover a seleção.">
+            <div class="selected-box" id="selection" hidden><span id="move-handle" class="move-handle" aria-hidden="true" title="Mover seleção"><svg><use href="#ico-move"/></svg></span><span class="size-handle" id="handle" title="Redimensionar seleção" aria-hidden="true"></span></div>
+          </div></div><span class="load" id="load" role="status">Carregando modelo…</span></div>
+        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Face da roupa"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
+          <div class="view-tools"><button type="button" id="grid" class="zoom" aria-pressed="false" title="Grade em intervalos de 10%"><svg aria-hidden="true"><use href="#ico-grid"/></svg>Grade</button><button type="button" id="zoom" class="zoom" aria-label="Ampliar prévia para 2 vezes" title="Ampliar prévia para 2 vezes"><svg><use href="#ico-zoom"/></svg><span>1×</span></button></div>
+          <div class="history-tools"><button type="button" id="undo" class="icon-button" aria-label="Desfazer" title="Desfazer" disabled><svg aria-hidden="true"><use href="#ico-undo"/></svg></button><button type="button" id="redo" class="icon-button" aria-label="Refazer" title="Refazer" disabled><svg aria-hidden="true"><use href="#ico-redo"/></svg></button></div></div>
+        <p class="hint" id="view-note">Selecione uma arte na peça para posicioná-la.</p>
+      </section>
+      <aside class="panel" aria-label="Camadas e posição">
+        <section class="layers"><div class="section-heading"><h2><svg><use href="#ico-layers"/></svg>Camadas <span id="count">0</span></h2><button id="import" type="button" class="small"><svg><use href="#ico-add"/></svg>Adicionar arte</button></div>
+          <button type="button" class="uniformes-open" id="uniformes-open" aria-haspopup="dialog"><span class="uniformes-sample" aria-hidden="true"><img src="assets/corel-uniformes/05.png" alt=""><img src="assets/corel-uniformes/02.png" alt=""></span><span><strong>Pasta UNIFORMES</strong><small id="uniformes-count">Arquivos do CorelDRAW</small></span><span class="uniformes-chevron" aria-hidden="true">›</span></button>
+          <div class="selection-tools" id="selection-tools" role="group" aria-label="Seleção de elementos" hidden><button type="button" id="multi" aria-pressed="false">Selecionar vários</button><button type="button" id="select-all">Todos</button><button type="button" id="clear-selection">Limpar</button></div>
+          <div class="layer-list" id="layers" role="group" aria-label="Camadas e grupos da face atual"></div>
+          <div id="selection-status" class="selection-status" role="status" aria-live="polite"></div>
+          <div class="empty" id="empty"><strong>Nenhuma camada nesta face.</strong><span>Adicione ou solte um arquivo CorelDRAW (.cdr), SVG, PNG, JPEG ou WebP.</span><a href="estampas-preparadas/sinal-peito-e-nuca.sbestampa" download>Baixar exemplo</a></div>
+          <div class="layer-actions" id="layer-actions" hidden><div class="group-actions"><button type="button" id="group">Agrupar</button><button type="button" id="ungroup">Desagrupar</button></div>
+            <button type="button" id="copy"><svg><use href="#ico-copy"/></svg><span>Copiar para costas</span></button><button type="button" id="remove" class="icon-button" title="Remover seleção desta face" aria-label="Remover seleção desta face"><svg><use href="#ico-remove"/></svg></button></div>
+          <label id="group-name-row" class="group-name-row" hidden>Nome do grupo<input id="group-name" type="text" maxlength="120" autocomplete="off"></label>
+        </section>
+        <section class="position" id="position" hidden><h2>Posicionamento</h2>
+          <div class="segmented scope" id="scope" role="group" aria-label="Escopo da edição"><button type="button" data-scope="base" aria-pressed="true">Base da face</button><button type="button" data-scope="override" aria-pressed="false">Ajuste desta pose</button></div>
+          <p class="context" id="context"></p>
+          <div class="coordinates"><label>Centro X<span><input id="x" type="number" inputmode="decimal" step="0.1" min="0" max="100">%</span></label><label>Centro Y<span><input id="y" type="number" inputmode="decimal" step="0.1" min="0" max="100">%</span></label><label>Largura<span><input id="w" type="number" inputmode="decimal" step="0.1" min="0.1" max="200">%</span></label></div>
+          <div class="fine"><span>Ajuste fino</span><div id="nudge" role="group" aria-label="Mover 0,5 ponto percentual"><button type="button" data-move="left" aria-label="Mover à esquerda">←</button><button type="button" data-move="up" aria-label="Mover para cima">↑</button><button type="button" data-move="down" aria-label="Mover para baixo">↓</button><button type="button" data-move="right" aria-label="Mover à direita">→</button></div></div>
+          <div class="base-details" id="base-details" hidden><span id="base-values"></span><button type="button" id="reset-override">Usar base nesta pose</button></div>
+        </section>
+      </aside>
+    </div>
+    <p id="feedback" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="replace"><h2>Substituir o pacote em edição?</h2><p>Há alterações que ainda não foram salvas.</p><form method="dialog"><button value="cancel">Continuar editando</button><button class="primary" id="replace-action" value="replace">Abrir outro pacote</button></form></dialog>
+  <dialog id="uniformes-dialog" aria-labelledby="uniformes-title"><h2 id="uniformes-title">Pasta UNIFORMES</h2><p>Escolha a arte para posicionar na peça.</p><div id="uniformes-grid"></div><form method="dialog"><button value="cancel">Fechar</button></form></dialog>
+  <dialog id="corel-dialog" aria-labelledby="corel-title">
+    <h2 id="corel-title">Importar do CorelDRAW</h2>
+    <div id="corel-name"></div>
+    <label id="corel-pages" hidden>Página<select id="corel-page"></select></label>
+    <div class="corel-preview"><img id="corel-preview" alt="Arte da página selecionada" hidden></div>
+    <div id="corel-mode" class="segmented" role="group" aria-label="Modo de importação" hidden><button type="button" data-mode="whole">Arte inteira</button><button type="button" data-mode="parts">Camadas</button><button type="button" data-mode="objects" hidden>Objetos</button></div>
+    <div id="corel-parts" role="group" aria-label="Elementos para importar" hidden></div>
+    <p id="corel-status" role="status"></p>
+    <form method="dialog"><button value="cancel">Cancelar</button><button class="primary" value="add" id="corel-add" disabled>Adicionar</button></form>
+  </dialog>
+</body>
+</html>

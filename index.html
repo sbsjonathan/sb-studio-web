@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171819">
+  <title>SB STUDIO</title>
+  <meta name="application-name" content="SB STUDIO">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SB STUDIO">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" id="app-manifest">
+  <link rel="apple-touch-icon" href="assets/sb-apple-touch.png">
+  <link rel="icon" href="assets/sb-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="media.js"></script>
+  <script defer src="projection.js"></script>
+  <script defer src="mockup.js"></script>
+  <script defer src="components.js"></script>
+  <script defer src="views.js"></script>
+  <script defer src="editor.js"></script>
+  <script defer src="studio-package.js"></script>
+  <script defer src="package-library.js"></script>
+  <script defer src="package-folder.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="symbol-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-studio" viewBox="0 0 24 24"><path d="m8 3-5 3-2 5 4 2 2-3v11h10V10l2 3 4-2-2-5-5-3c-1.7 2.3-6.3 2.3-8 0Z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 15v4a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-4"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 7h7m5 0h6M3 17h12m5 0h1"/><circle cx="12.5" cy="7" r="2.5"/><circle cx="17.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-view" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 5v5h5M4.5 10a8 8 0 1 1 .6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+    <symbol id="i-drop" viewBox="0 0 24 24"><path d="m13 7 4 4m-2-6 2 2 3-3 1 1-3 3 1 1-2 2-2-2-8 8-3 1 1-3 8-8-1-1Z"/></symbol>
+    <symbol id="i-swipe" viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4m10-8 4 4-4 4"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="topbar-inner wrap">
+      <a class="sb-brand" href="#uniforme" aria-label="SB STUDIO, início"><img src="assets/sb-mark.svg" width="39" height="39" alt="SB"><span><b>STUDIO</b></span></a>
+      <button class="export" id="export" type="button" disabled><svg class="ico"><use href="#i-download"/></svg><span>Exportar prévia</span></button>
+    </div>
+  </header>
+  <main class="wrap" id="uniforme">
+    <h1 class="sr-only">SB STUDIO</h1>
+    <div class="sb-intro">
+      <div id="garments" class="garment-options" role="group" aria-label="Peça">
+        <button type="button" data-garment="short" aria-pressed="true"><svg class="ico"><use href="#i-studio"/></svg>Manga curta</button>
+        <button type="button" data-garment="long" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M8 3 4.5 5 1.5 18.5l3 .8L7 11v10h10V11l2.5 8.3 3-.8L19.5 5 16 3c-2 2.5-6 2.5-8 0Z"/></svg>Manga longa</button>
+        <button type="button" data-garment="jacket" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M8 5c0-5.5 8-5.5 8 0l3 2 3 12-3 .7L17 13v8H7v-8l-2 6.7-3-.7L5 7l3-2Zm0 0 4 3 4-3M9 18l1-2h4l1 2"/></svg>Casaco</button>
+      </div>
+      <label class="model-select-label" for="model-select">Modelo <select id="model-select"></select></label>
+    </div>
+    <div class="workbench">
+      <div id="stage-home">
+        <section class="stage" id="stage" aria-label="Prévia da camiseta no manequim">
+          <div class="plate-shell"><canvas id="mockup" width="1536" height="1024" role="img" aria-label="Camiseta personalizada em um manequim"></canvas><div class="layer-guides" id="guides" aria-hidden="true"></div></div>
+          <div class="stage-shade"></div>
+          <div class="view-switch" id="sides" role="group" aria-label="Vista da camiseta"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
+          <button class="quick-position" id="quick-position" type="button" aria-pressed="false">Mover estampa</button>
+          <button class="stage-action" id="expand" type="button" aria-label="Ampliar prévia" title="Ampliar prévia"><svg class="ico"><use href="#i-expand"/></svg></button>
+          <div class="model-caption"><p id="stage-kicker">ESTAMPA</p><h2 id="stage-name">iPhone &amp; Reparo</h2><small id="empty-side" hidden></small></div>
+          <div class="stage-pager" role="group" aria-label="Modelos e ângulos">
+            <button id="prev" type="button" title="Modelo anterior" aria-label="Modelo anterior"><svg class="ico"><use href="#i-left"/></svg></button>
+            <button type="button" id="counter" title="Alternar modelo">01 <b>/</b> 06</button>
+            <button id="next" type="button" title="Próximo modelo" aria-label="Próximo modelo"><svg class="ico"><use href="#i-right"/></svg></button>
+          </div>
+        </section>
+      </div>
+      <aside class="config" aria-labelledby="config-heading">
+        <div class="config-head"><span class="tool-icon"><svg class="ico"><use href="#i-tune"/></svg></span><h2 id="config-heading">Personalização</h2></div>
+        <div class="panel-tabs" role="group" aria-label="Ferramentas"><button type="button" id="appearance-tab" aria-controls="appearance" aria-pressed="true">Aparência</button><button type="button" id="position-tab" aria-controls="position" aria-pressed="false">Posição</button></div>
+        <div class="config-main" id="appearance">
+          <fieldset class="control-group material-group">
+            <legend>Tecido</legend><button type="button" id="show-swatches" class="swatch-link">Ver textura</button>
+            <div id="materials" class="material-options">
+              <button type="button" data-material="cotton" aria-pressed="true"><img data-sample="cotton" src="assets/cotton-black-swatch.webp" alt=""><span>Algodão<small>Fosco</small></span></button>
+              <button type="button" data-material="polyester" aria-pressed="false"><img data-sample="polyester" src="assets/polyester-black-swatch.webp" alt=""><span>Poliéster<small>Acetinado</small></span></button>
+            </div>
+          </fieldset>
+          <fieldset class="control-group"><legend>Cor da camiseta</legend><div class="fabric-options" id="fabrics"></div></fieldset>
+          <fieldset class="control-group inks"><legend>Cor da estampa</legend><span class="value-label" id="ink-name"></span><div class="ink-options" id="inks"></div></fieldset>
+          <div class="control-group size-group"><label for="size">Tamanho da estampa</label><output class="value-label" id="size-value" for="size">100%</output><input id="size" type="range" min="5" max="180" step="1" value="100"></div>
+        </div>
+        <div id="position" class="position-panel" hidden>
+          <div class="part-heading"><h3>Elementos</h3><button id="all-parts" type="button">Selecionar todos</button></div>
+          <div id="parts" class="part-list" role="group" aria-label="Elementos selecionados"></div>
+          <p class="edit-hint">Selecione um ou mais elementos e arraste na camiseta.</p>
+          <button type="button" class="photo-fit" id="photo-fit" hidden>Usar posição da foto</button>
+          <label class="pos-label" for="anchor">Encaixar seleção</label>
+          <select id="anchor"><option value="">Escolher posição…</option><option value="left">Peito esquerdo</option><option value="center">Centro</option><option value="right">Peito direito</option><option value="hemLeft">Barra esquerda</option><option value="hemRight">Barra direita</option></select>
+          <div class="control-group size-group"><label for="part-size">Tamanho da seleção</label><output class="value-label" id="part-size-value" for="part-size">100%</output><input id="part-size" type="range" min="5" max="180" value="100" step="1"></div>
+          <div class="nudge"><span>Ajuste fino</span><div id="nudge"><button type="button" data-nudge="left" aria-label="Mover à esquerda">←</button><button type="button" data-nudge="up" aria-label="Mover para cima">↑</button><button type="button" data-nudge="down" aria-label="Mover para baixo">↓</button><button type="button" data-nudge="right" aria-label="Mover à direita">→</button></div></div>
+        </div>
+        <button class="reset" id="reset" type="button"><svg class="ico"><use href="#i-reset"/></svg>Restaurar padrão</button>
+      </aside>
+    </div>
+    <section class="library" id="biblioteca" aria-labelledby="library-heading">
+      <div class="library-head">
+        <div class="library-title"><h2 id="library-heading">Estampas</h2><span id="art-count" class="count"></span></div>
+        <div class="library-tools">
+          <a href="./calibrador.html" class="calibrate-link">CALIBRADOR STUDIO</a>
+          <button type="button" id="import-art">Abrir arquivo</button>
+          <button type="button" id="import-folder">Abrir pasta</button>
+          <button type="button" id="refresh-folder" hidden>Reler pasta</button>
+          <input id="package-files" type="file" accept=".sbestampa,.json,application/json,application/octet-stream" multiple hidden>
+          <input id="package-folder" type="file" webkitdirectory multiple hidden>
+        </div>
+      </div>
+      <p class="package-status" id="package-status" role="status" hidden></p>
+      <div class="cards" id="cards" role="group" aria-label="Seleção de estampa"></div>
+    </section>
+  </main>
+  <dialog id="lightbox" aria-label="Prévia ampliada"></dialog>
+  <dialog id="swatches" aria-labelledby="swatch-title">
+    <div class="swatch-header"><h2 id="swatch-title">Textura do tecido</h2><button type="button" id="close-swatches" aria-label="Fechar amostras"><svg class="ico"><use href="#i-close"/></svg></button></div>
+    <p class="swatch-intro">A mesma camiseta preta sob a mesma luz.</p>
+    <div class="swatch-grid">
+      <figure><img data-sample="cotton" src="assets/cotton-black-swatch.webp" alt="Detalhe do algodão preto no simulador."><figcaption><h3>Algodão</h3><p>As fibras curtas deixam a superfície levemente felpuda. A luz se espalha e as dobras têm um acabamento fosco.</p></figcaption></figure>
+      <figure id="polyester-sample"><img data-sample="polyester" src="assets/polyester-black-swatch.webp" alt="Detalhe do poliéster preto no simulador."><figcaption><h3>Poliéster esportivo</h3><p>A malha lisa tem um brilho acetinado. A luz destaca as curvas das dobras e a cor se aprofunda nas sombras.</p></figcaption></figure>
+    </div>
+  </dialog>
+  <div class="toast" role="status" id="toast"></div>
+</body>
+</html>
