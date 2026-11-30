@@ -118,23 +118,57 @@
         mask.set(kept);
       }
     }
-    let reference = 0, cumulative = histogram[0];
-    while (cumulative < clothPixels * .60 && reference < 255) cumulative += histogram[++reference];
-    reference = Math.max(1, reference);
-    const shade = Float32Array.from({ length: 256 }, (_, lum) => clamp(.19 + .78 * Math.pow(lum / reference, .85), .28, 1.12));
-    return { mask, light, shade, reference, left, top, w: right - left + 1, h: bottom - top + 1, width, height };
+    function percentile(fraction) {
+      let lum = 0, cumulative = histogram[0];
+      while (cumulative < clothPixels * fraction && lum < 255) cumulative += histogram[++lum];
+      return lum;
+    }
+    const reference = Math.max(1, percentile(.60));
+    // The two reference cotton shirts have a 10th percentile near .71 of
+    // their midtone and a 90th near 1.22. Correct the exposure range of the
+    // other plates before interpreting photographed variation as material.
+    function exposureGain(expected, measured) {
+      const gain = clamp(expected / Math.max(.05, measured), .2, 1.55);
+      return Math.abs(gain - 1) < .15 ? 1 : gain;
+    }
+    const shadowGain = exposureGain(.29, 1 - percentile(.10) / reference);
+    const lightGain = exposureGain(.22, percentile(.90) / reference - 1);
+    const illumination = Float64Array.from({length:256}, (_, lum) => {
+      if (shadowGain === 1 && lightGain === 1) return lum / reference;
+      const delta = lum / reference - 1;
+      let ratio = 1 + delta * (delta < 0 ? shadowGain : lightGain);
+      if (shadowGain < .8 && ratio < .72) {
+        const depth = .72 - ratio;
+        ratio -= 1.2 * depth * smoothstep(0, .19, depth);
+      }
+      if (lightGain < 1 && ratio > 1.40) {
+        const excess = ratio - 1.40;
+        ratio = 1.40 + excess / (1 + excess / .20);
+      }
+      return Math.max(.025, ratio);
+    });
+    const shirt = {mask, light, textileLight:light, foldLight:light, reference, illumination,
+      left, top, w:right-left+1, h:bottom-top+1, width, height};
+    if (reference < 48 && lightGain < .75) {
+      // In a dark jersey a single camera code value used to pull the lettering
+      // sideways. Separate the relief of the folds from photographed fiber detail.
+      const normalized = Uint8ClampedArray.from(light, lum => 128 * illumination[lum]);
+      const folds = smoothCloth(shirt, normalized, Math.max(2, Math.round(shirt.h * .007)));
+      for (let i = 0; i < count; i++) normalized[i] = .70 * normalized[i] + .30 * folds[i];
+      shirt.textileLight = normalized;
+      shirt.foldLight = folds;
+      shirt.reference = 128;
+      shirt.illumination = Float64Array.from({length:256}, (_, lum) => lum / 128);
+    }
+    shirt.shade = Float32Array.from(shirt.illumination, ratio => clamp(.19 + .78 * Math.pow(ratio, .85), .28, 1.12));
+    return shirt;
   }
 
-  function polyesterLighting(shirt) {
-    const { light, mask, width, height, reference } = shirt;
+  // Masked separable filter for illumination; hair, skin, and the studio cannot bleed into the cloth.
+  function smoothCloth(shirt, light, radius) {
+    const {mask, width} = shirt;
     const clean = new Uint8ClampedArray(light);
-    const sheen = new Float32Array(light.length);
-    const darkSheen = new Uint8ClampedArray(light.length);
-    const fold = Math.max(3, Math.round(shirt.h * .020));
-    const drape = Math.max(2 * fold, Math.round(shirt.h * .065));
-    // Remove cotton lint at the scale of the softbox estimate. Otherwise individual fibers
-    // would become tiny metallic-looking highlights when the broader filament reflection is added.
-    const radius = Math.max(2, Math.round(shirt.h / 230));
+    const smooth = new Uint8ClampedArray(light);
     function soften(source, result, horizontal) {
       const lines = horizontal ? shirt.h : shirt.w, length = horizontal ? shirt.w : shirt.h;
       const step = horizontal ? 1 : width;
@@ -154,85 +188,77 @@
         }
       }
     }
-    const smooth = new Uint8ClampedArray(light);
     soften(light, clean, true);
     soften(clean, smooth, false);
-    // Paired, garment-masked samples separate the fill on the bust from the slope of individual folds.
+    return smooth;
+  }
+
+  function polyesterLighting(shirt) {
+    const {textileLight:light, mask, width, height, illumination} = shirt;
+    const clean = new Uint8ClampedArray(light);
+    const smooth = smoothCloth(shirt, light, Math.max(1, Math.round(shirt.h / 320)));
+    const relief = smoothCloth(shirt, smooth, Math.max(2, Math.round(shirt.h * .006)));
+    const sheen = new Uint8Array(light.length);
+    const small = Math.max(3, Math.round(shirt.h * .018));
+    const large = Math.max(2 * small, Math.round(shirt.h * .061));
     const sample = (x, y, fallback) => {
-      const i = clamp(y, 0, height - 1) * width + clamp(x, 0, width - 1);
-      return mask[i] > 160 ? smooth[i] : fallback;
+      if (x < 0 || y < 0 || x >= width || y >= height) return fallback;
+      const i = y * width + x;
+      return mask[i] >= 224 ? illumination[relief[i]] : fallback;
     };
     for (let y = shirt.top; y < shirt.top + shirt.h; y++) {
-      const bodyY = (y - shirt.top) / shirt.h;
       for (let x = shirt.left; x < shirt.left + shirt.w; x++) {
         const i = y * width + x;
         if (!mask[i]) continue;
-        const lum = light[i];
-        const filtered = smooth[i];
-        clean[i] = .79 * filtered + .21 * lum;
-        const left = sample(x - fold, y, filtered), right = sample(x + fold, y, filtered);
-        const up = sample(x, y - fold, filtered), down = sample(x, y + fold, filtered);
-        const farL = sample(x - drape, y, filtered), farR = sample(x + drape, y, filtered);
-        const farU = sample(x, y - drape, filtered), farD = sample(x, y + drape, filtered);
-        const local = (left + right + up + down) / (4 * reference);
-        const broad = (farL + farR + farU + farD) / (4 * reference);
-        const relative = filtered / reference;
-        const diffuseLight = smoothstep(.46, 1.32, .57 * local + .43 * relative);
-        const bodyX = (x - shirt.left) / shirt.w - .5;
-        const nx = bodyX * 1.94 + (right - left + .47 * (farR - farL)) / reference;
-        const ny = (down - up + .42 * (farD - farU)) / reference;
-        const ridge = Math.max(0, relative - (.62 * local + .38 * broad));
-
-        // An elongated reflection from aligned filaments plus smaller highlights on convex folds.
-        const tangent = (nx + .24 + .24 * ny + .14 * (bodyY - .35)) / .39;
-        const lobe = Math.exp(-tangent * tangent) / (1 + 1.9 * (ny + .12) ** 2);
-        const returnLight = smoothstep(.03, .47, ridge) * smoothstep(.58, 1.22, relative);
-        const shoulder = smoothstep(.18, .36, Math.abs(bodyX)) * (1 - smoothstep(.35, .61, bodyY));
-        const gloss = diffuseLight * (9 + 68 * lobe + 9 * shoulder) + 57 * returnLight;
-
-        // At this distance a fine jersey averages into a continuous sheen. Keep only a trace
-        // of the original photographed fiber detail and uncorrelated grain in the enlarged view.
-        let seed = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263);
-        seed = Math.imul(seed ^ (seed >>> 13), 1274126177);
-        const grain = ((seed >>> 24) / 255 - .5) * .94;
-        const detail = clamp(lum - filtered, -5, 5) * .18;
-        sheen[i] = gloss * .915 + (grain + detail) * (.48 + .52 * diffuseLight);
-        // A deep-dyed black jersey shows its finish mainly on turning folds and seam ridges.
-        // Keep the broad, face-on chest dark under the same softbox as the colored jerseys.
-        const slope = (Math.abs(right - left) + .55 * Math.abs(down - up)) / reference;
-        const relief = smoothstep(.032, .34, 1.6 * ridge + .72 * slope);
-        const narrow = lobe * lobe * lobe;
-        const seam = smoothstep(.028, .13, (lum - filtered) / reference) * (1 + 3 * relief);
-        const foldSheen = relief * (5 + 18 * narrow) + 24 * returnLight + seam;
-        darkSheen[i] = diffuseLight * (1.1 + 2.2 * narrow + foldSheen) + .36 * (grain + detail);
+        clean[i] = .70 * smooth[i] + .30 * light[i];
+        const level = illumination[relief[i]];
+        const near = (sample(x-small,y,level) + sample(x+small,y,level) +
+          sample(x,y-small,level) + sample(x,y+small,level)) / 4;
+        const far = (sample(x-large,y,level) + sample(x+large,y,level) +
+          sample(x,y-large,level) + sample(x,y+large,level)) / 4;
+        // Existing ridges and broad, light-facing turns catch the softbox. A flat
+        // chest receives only a weak soft return regardless of its X position.
+        const ridge = smoothstep(.012, .14, level - near);
+        const turn = smoothstep(.015, .18, level - far);
+        const facing = smoothstep(.67, 1.24, level);
+        const broad = smoothstep(1.00, 1.36, .65 * level + .35 * far);
+        // Neutral dielectric reflection, in 12-bit linear-light units.
+        sheen[i] = Math.round(facing * (5 + 19 * broad + 49 * turn + 76 * ridge));
       }
     }
-    return { clean, sheen, darkSheen };
+    return {clean, sheen};
   }
 
+  const linearValue = Uint16Array.from({length:256}, (_, i) => {
+    const v = i / 255;
+    return Math.round(4095 * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
+  });
+  const displayValue = Uint8ClampedArray.from({length:4096}, (_, i) => {
+    const v = i / 4095;
+    return 255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055);
+  });
+
   function dye(photo, shirt, fabric, polyester) {
-    const { rgb, contrast, sheen } = fabrics[fabric];
-    const deepBlack = polyester && fabric === 'black';
-    const average = (rgb[0] + rgb[1] + rgb[2]) / 3;
-    const tint = deepBlack ? [17, 17.9, 19.3] : polyester ? rgb.map(c => Math.max(0, (average + (c - average) * 1.19) * .73)) : rgb;
+    const {rgb, contrast, sheen} = fabrics[fabric];
+    const average = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+    const tint = !polyester ? rgb : fabric === 'black' ? [24, 25, 27] :
+      rgb.map(channel => average + (channel - average) * 1.16);
     const tones = new Uint8ClampedArray(256 * 3);
     for (let lum = 0; lum < 256; lum++) {
-      const ratio = lum / shirt.reference;
-      const diffuse = Math.pow(ratio, deepBlack ? 1.48 : contrast + (polyester ? .32 : 0));
-      const highlight = (deepBlack ? 2.0 : polyester ? sheen * .55 : sheen) * Math.pow(Math.max(0, ratio - .86), 1.45);
+      const ratio = shirt.illumination[lum];
+      const diffuse = Math.pow(ratio, contrast + (polyester ? .06 : 0));
+      const highlight = (polyester ? 0 : sheen) * Math.pow(Math.max(0, ratio - .86), 1.45);
       for (let c = 0; c < 3; c++) tones[lum * 3 + c] = tint[c] * diffuse + highlight;
     }
     const pixels = new Uint8ClampedArray(photo.data);
     for (let i = 0; i < shirt.mask.length; i++) {
       const opacity = shirt.mask[i];
       if (!opacity) continue;
-      const level = deepBlack ? Math.round(.58 * polyester.clean[i] + .42 * shirt.light[i]) : polyester ? polyester.clean[i] : shirt.light[i];
-      const p = i * 4, t = level * 3;
-      const glint = deepBlack ? polyester.darkSheen[i] : polyester ? polyester.sheen[i] : 0;
+      const p = i * 4, t = (polyester ? polyester.clean[i] : shirt.textileLight[i]) * 3;
       for (let c = 0; c < 3; c++) {
-        let reflected = tones[t + c] + glint;
-        if (deepBlack && reflected > 33) reflected = 33 + (reflected - 33) / (1 + (reflected - 33) / 29);
-        pixels[p + c] += (Math.min(255, reflected) - pixels[p + c]) * opacity / 255;
+        const diffuse = tones[t + c];
+        const value = polyester ? displayValue[Math.min(4095, linearValue[diffuse] + polyester.sheen[i])] : diffuse;
+        pixels[p + c] += (value - pixels[p + c]) * opacity / 255;
       }
     }
     const ctx = surface(photo.width, photo.height);
@@ -294,6 +320,7 @@
 
   function imprint(shirt, sprite, frame, ink) {
     const { w, h, center, top, radiusX, halfWidth, box, atlas } = frame;
+    const atlasLeft = shirt.left + (frame.inkOffset?.x || 0), atlasTop = shirt.top + (frame.inkOffset?.y || 0);
     const { width: sampleW, height: sampleH, data: pixels } = sprite;
     const scaleX = sampleW / w, scaleY = sampleH / h;
     const scaledSample = w !== sampleW || h !== sampleH;
@@ -310,7 +337,7 @@
     const solid = inkColor(ink);
     const stride = shirt.width;
     const radius = Math.max(1, Math.round(shirt.w * .010));
-    const light = shirt.light;
+    const light = shirt.foldLight;
     const sourceX = atlas ? null : Float32Array.from({ length: patch.width }, (_, column) => {
       const dx = x0 + column - center;
       return w / 2 + (radiusX ? radiusX * Math.asin(clamp(dx / radiusX, -1, 1)) : dx);
@@ -325,7 +352,9 @@
         const yT = Math.max(0, y - radius), yB = Math.min(shirt.height - 1, y + radius);
         const slopeX = (light[y * stride + xR] - light[y * stride + xL]) / shirt.reference;
         const slopeY = (light[yB * stride + x] - light[yT * stride + x]) / shirt.reference;
-        const pos = (y - shirt.top) * shirt.w + x - shirt.left;
+        const col = x - atlasLeft, row = y - atlasTop;
+        if (atlas && (col < 0 || col >= shirt.w || row < 0 || row >= shirt.h)) continue;
+        const pos = row * shirt.w + col;
         const localX = atlas ? (atlas.us[pos] - box.x) / box.w * w - .5 : sourceX[x - x0];
         const localY = atlas ? (atlas.vs[pos] - box.y) / box.h * h - .5 : y - top;
         let u = localX + clamp(slopeX, -.7, .7) * shirt.w * .008;
@@ -483,7 +512,8 @@
       return {
         w: width, h: height, center: shirt.left + (view.x + view.w / 2) * shirt.w,
         top: Math.floor(shirt.top + view.y * shirt.h), halfWidth: view.w * shirt.w / 2,
-        viewHeight: Math.ceil(view.h * shirt.h) + 1, box, atlas: projection.raster()
+        viewHeight: Math.ceil(view.h * shirt.h) + 1, box,
+        atlas: projection.inkRaster ? projection.inkRaster() : projection.raster(), inkOffset:projection.inkOffset?.(box)
       };
     }
 
@@ -620,7 +650,8 @@
     }
 
     if (!options.deferFirstFrame) await set({});
-    return { set, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer };
+    return { set, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer,
+      designPoint:projection?.designPoint, photoWidth:projection?.widthAt };
   }
 
   window.Mockup = { mount };

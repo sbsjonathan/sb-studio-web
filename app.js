@@ -161,10 +161,10 @@
       const material=img.dataset.sample;
       const source='assets/'+material+(blackSamples?'-black':'')+'-swatch.webp';
       if(img.getAttribute('src')!==source) img.src=source;
-      if(img.closest('figure')) img.alt='Detalhe da malha de '+materials[material].toLowerCase()+(blackSamples?' na camiseta preta do simulador.':' em azul.');
+      if(img.closest('figure')) img.alt='Amostra ampliada de '+materials[material].toLowerCase()+(blackSamples?' em preto.':' em azul.');
     }
     const sampleCaption=cottonOnly ? 'Amostra ilustrativa ampliada em azul.' : 'Amostras ilustrativas ampliadas em azul.';
-    $('swatches').querySelector('.swatch-intro').textContent=blackSamples ? 'A mesma camiseta preta sob a mesma luz.' : sampleCaption;
+    $('swatches').querySelector('.swatch-intro').textContent=blackSamples ? 'Amostras de referência em preto.' : sampleCaption;
     $('materials').querySelector('[data-material="cotton"] small').textContent=state.garment==='jacket' ? 'Moletom' : 'Fosco';
     for(const b of $('sides').children) b.setAttribute('aria-pressed',b.dataset.side===state.side);
   }

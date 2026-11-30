@@ -26,7 +26,7 @@
     return output;
   }
 
-  function create(definition, g) {
+  function mesh(definition, g) {
     const { u, v, points } = definition;
     const sorted = a => Array.isArray(a) && a.length >= 2 && a.every((n, i) => Number.isFinite(n) && (!i || n > a[i - 1]));
     if (!sorted(u) || !sorted(v) || points?.length !== v.length) throw new Error('Coordenadas de calibração inválidas.');
@@ -115,6 +115,54 @@
       project: (x, y) => map(x, y, false), unproject: (x, y) => map(x, y, true), viewBounds, raster,
       includes: (x, y) => x >= u[0] && x <= u[u.length - 1] && y >= v[0] && y <= v[v.length - 1]
     };
+  }
+
+  function create(definition, g) {
+    const registration = mesh(definition, g);
+    if (!definition.printSurface) return registration;
+
+    // The outer photo landmarks describe where to place an element. Their span can
+    // include sleeves and arms; using that width as a textile ruler stretches ink.
+    // Measure the print surface in the same units as the collar-to-hem centreline.
+    const {u, v, points, aspect, printSurface} = definition;
+    const mid = u.indexOf(.5);
+    const yaw = printSurface.yaw * Math.PI / 180, arc = printSurface.arc * Math.PI / 180;
+    const surfacePoints = points.map((row, j) => {
+      const lo = Math.max(0, j - 2), hi = Math.min(v.length - 1, j + 2);
+      const a = points[lo][mid], b = points[hi][mid];
+      const length = Math.hypot((b[0] - a[0]) * g.width, (b[1] - a[1]) * g.height) / (v[hi] - v[lo]);
+      const span = length * aspect * printSurface.scale / g.width;
+      return row.map(([, y], i) => [
+        row[mid][0] + span * (Math.sin(yaw + arc * (u[i] - .5)) - Math.sin(yaw)) / arc, y
+      ]);
+    });
+    const surface = mesh({...definition, points:surfacePoints}, g);
+
+    function offset(box) {
+      const x = box.x + box.w / 2, y = box.y + box.h / 2;
+      const anchor = registration.project(x, y), ink = surface.project(x, y);
+      return {x:Math.round((anchor.x - ink.x) * g.w), y:Math.round((anchor.y - ink.y) * g.h)};
+    }
+    function inkBounds(box) {
+      const r = surface.viewBounds(box), shift = offset(box);
+      return {...r, x:r.x + shift.x / g.w, y:r.y + shift.y / g.h};
+    }
+    function designPoint(x, y, anchorX, anchorY) {
+      const p = surface.project(x, y);
+      const anchor = registration.project(anchorX, anchorY), origin = surface.project(anchorX, anchorY);
+      return registration.unproject(p.x + anchor.x - origin.x, p.y + anchor.y - origin.y);
+    }
+    function widthAt(x, y, viewWidth) {
+      // Measure the horizontal span on the print surface for the photographed logo.
+      let lo = 0, hi = 2;
+      for (let i = 0; i < 20; i++) {
+        const w = (lo + hi) / 2;
+        const left = surface.project(x - w/2, y), right = surface.project(x + w/2, y);
+        if (right.x - left.x < viewWidth) lo = w; else hi = w;
+      }
+      return (lo + hi) / 2;
+    }
+    return {...registration, viewBounds:inkBounds, inkOffset:offset, inkRaster:surface.raster, designPoint, widthAt};
   }
 
   window.GarmentProjection = { create };

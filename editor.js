@@ -47,6 +47,13 @@
         if (part.id === 'assinatura') y = part.y;
         return {...part,y, x:part.x};
       });
+      if (!calibration && renderer.designPoint) {
+        const motif = this.defaults.filter(part => part.id !== 'assinatura');
+        const group = this.bounds(motif);
+        if (group) for (const part of motif) {
+          Object.assign(part, renderer.designPoint(part.x, part.y, group.x + group.w/2, group.y + group.h/2));
+        }
+      }
       this.layers = this.defaults.map(part => {
         const p = Array.isArray(positions) && positions.find(item => item?.id === part.id);
         if (p && finite(p.x) && finite(p.y) && finite(p.w) && p.w > 0 && p.w <= 2 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) {
@@ -103,15 +110,17 @@
       this.select(selection);
     }
     subset(all=false) { return all ? this.layers : this.layers.filter(p=>this.selected.has(p.id)); }
-    bounds(items) {
+    bounds(items, inView = false) {
       if (!items.length) return null;
-      const rects=items.map(layer=>this.renderer.bounds(layer));
+      const rects=items.map(layer=>{
+        const r=this.renderer.bounds(layer);
+        return inView ? this.renderer.viewBounds(r) : r;
+      });
       const x=Math.min(...rects.map(r=>r.x)), y=Math.min(...rects.map(r=>r.y));
       return {x,y,w:Math.max(...rects.map(r=>r.x+r.w))-x,h:Math.max(...rects.map(r=>r.y+r.h))-y};
     }
     showBox(node,r) {
       const g=this.renderer.geometry;
-      r=this.renderer.viewBounds(r);
       node.style.left=(g.left+r.x*g.w)/g.width*100+'%';
       node.style.top=(g.top+r.y*g.h)/g.height*100+'%';
       node.style.width=r.w*g.w/g.width*100+'%';
@@ -128,9 +137,9 @@
         const {chip,box}=this.nodes.get(p.id), chosen=this.selected.has(p.id);
         chip.setAttribute('aria-pressed',chosen);
         box.classList.toggle('selected',chosen);
-        this.showBox(box,this.renderer.bounds(p));
+        this.showBox(box,this.renderer.viewBounds(this.renderer.bounds(p)));
       }
-      const selected=this.subset(), box=this.bounds(selected);
+      const selected=this.subset(), box=this.bounds(selected,true);
       this.groupBox.hidden=!box;
       if (box && this.editing) this.showBox(this.groupBox,box);
       for (const [id,output,items] of [['size','size-value',this.layers],['part-size','part-size-value',selected]]) {
@@ -171,7 +180,7 @@
         if(!rect) return part;
         const center=inverse(rect.x,rect.y);
         const a=inverse(rect.x-rect.w/2,rect.y), b=inverse(rect.x+rect.w/2,rect.y);
-        return {...part,...center,w:Math.abs(b.x-a.x)};
+        return {...part,...center,w:this.renderer.photoWidth ? this.renderer.photoWidth(center.x,center.y,rect.w*width/w) : Math.abs(b.x-a.x)};
       });
       this.apply(parts);
     }
