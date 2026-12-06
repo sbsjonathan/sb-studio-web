@@ -170,7 +170,27 @@
       sheets.push('<section><h2>'+faces[side]+'</h2><p>'+ (sleeve?'Manga de quem veste. Linha de referência no alto do painel externo da manga.':'Vista de quem olha a peça aberta. Linha de referência na altura do ponto mais alto do ombro.')+' Painel de '+number(panel.widthCm)+' × '+cm(panel.lengthCm)+'.</p>'+diagram(side,panel,apps,ref.garment)+'<table><thead><tr><th>Aplicação</th><th>Largura × altura</th><th>Posição</th><th>PNG</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></section>');
     }
     if(!sheets.length) throw Error('Adicione uma arte para preparar o kit.');
-    const sheet='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ficha de aplicação · '+safe(pkg.name)+'</title><style>body{max-width:900px;margin:32px auto;padding:0 20px;color:#17262d;font:15px/1.5 system-ui,sans-serif}h1,h2{line-height:1.2}h2{margin-bottom:0}section{border-top:1px solid #ccd4d7;margin-top:24px;break-inside:avoid}svg{display:block;width:100%;height:230px}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #ccd4d7}small{display:block;font-size:.82em;color:#535f64;overflow-wrap:anywhere}button{padding:8px 16px;font:inherit}@media print{button{display:none}body{margin:0;padding:0}section{break-inside:auto}tr,svg{break-inside:avoid}}</style><h1>'+safe(pkg.name)+'</h1><p>Ficha de aplicação DTF · '+(cuts[ref.garment]||cuts.short)+' · M '+number(ref.widthCm)+' × '+cm(ref.lengthCm)+' · '+(ref.measured?'Medidas informadas da peça.':'Medidas de referência. Conferir na peça pronta.')+'</p><p>Conserve o tamanho de cada aplicação do P ao GG. A distância horizontal vai do eixo central ao centro da arte. A vertical vai da linha de referência ao topo da arte. Confira as medidas em centímetros ao importar os arquivos. As vistas são ilustrativas.</p><button onclick="window.print()">Imprimir ou salvar em PDF</button>'+sheets.join('')+'</html>';
+    const sheet = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ficha de aplicação · ${safe(pkg.name)}</title>
+<style>
+  body{max-width:900px;margin:32px auto;padding:0 20px;color:#17262d;font:15px/1.5 system-ui,sans-serif}
+  h1,h2{line-height:1.2} h2{margin-bottom:0}
+  section{border-top:1px solid #ccd4d7;margin-top:24px}
+  svg{display:block;width:100%;height:230px}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid #ccd4d7}
+  small{display:block;font-size:.82em;color:#535f64;overflow-wrap:anywhere}
+  button{padding:8px 16px;font:inherit}
+  @page{size:A4;margin:14mm}
+  @media print{button{display:none}body{margin:0;padding:0}section+section{break-before:page}tr,svg{break-inside:avoid}}
+</style></head><body>
+<h1>${safe(pkg.name)}</h1>
+<p>Ficha de aplicação DTF · ${cuts[ref.garment]||cuts.short} · M ${number(ref.widthCm)} × ${cm(ref.lengthCm)} · ${ref.measured?'Medidas informadas da peça.':'Medidas de referência. Conferir na peça pronta.'}</p>
+<p>Conserve o tamanho de cada aplicação do P ao GG. A distância horizontal vai do eixo central ao centro da arte. A vertical vai da linha de referência ao topo da arte. Confira as medidas em centímetros ao importar os arquivos. As vistas são ilustrativas.</p>
+<button onclick="window.print()">Imprimir ou salvar em PDF</button>
+${sheets.join('\n')}
+</body></html>`;
     files.unshift(['Ficha-de-aplicacao.html',utf8.encode(sheet)]);
     return zip(files);
   }

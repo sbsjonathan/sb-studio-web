@@ -1,6 +1,5 @@
-/* Physical print coordinates are shared with the flat editor. The garment mesh is
- * Mint's White Crew Neck T-Shirt, dedicated to the public domain under CC0 1.0.
- * https://mint.gg/free-3d-models/white-crew-neck-t-shirt */
+/* Physical print coordinates are shared with the flat editor.
+ * Mesh sources, licenses and adaptations: assets/garment-3d/CREDITOS.txt. */
 (() => {
   'use strict';
   const assetRoot = new URL('assets/garment-3d/', document.currentScript.src);
@@ -11,7 +10,8 @@
   const colors = {black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
   const models = {
     short: {source:'crew-neck.js', detail:'cotton-weave.webp', factory:'makeSBReferenceMesh'},
-    long: {source:'long-sleeve.js', detail:'long-weave.webp', factory:'makeSBLongMesh'}
+    long: {source:'long-sleeve.js', detail:'long-weave.webp', factory:'makeSBLongMesh'},
+    jacket: {source:'hoodie.js', factory:'makeSBHoodieMesh'}
   };
   const geometries = new Map();
 
@@ -83,10 +83,22 @@
       if (sleeve) {
         if ((left?nx:-nx)*.923+ny*(long?.215:.385) < -.05 || ny<-.72) region=-1;
       } else if (x*nx + depth*nz<.025 || (y>.79 && Math.abs(x)<.26 && ny>.36)) region=-1;
+      const clo=type==='jacket';
+      if (clo) {
+        // The production pattern has separate pieces for the hood, cords, ribbing,
+        // front pocket and each sleeve. Only outward printable panels sample art.
+        const piece=mesh.groups[indices[t]];
+        region = piece<=3 ? piece : piece===8 ? (z<-.023?1:0) :
+          piece===5 ? -2 : piece===6 ? -4 : piece===7 ? -3 : -1;
+        if (piece===2 || piece===3) {
+          const us=[0,1,2].map(j=>uvs[2*indices[t+j]]);
+          if(Math.max(...us)-Math.min(...us)>1) region=-1; // inside seam of circular sleeve
+        }
+      }
       for (let j=0; j<3; j++) {
         const index=indices[t+j], p=index*3, q=index*2, out=(t+j)*stride;
         const px=positions[p], py=positions[p+1], pz=positions[p+2];
-        const uv=sleeve ? (long?longSleeveUV:sleeveUV)(px,py,pz,left) : bodyUV(px,py,pz-centerDepth(py),back);
+        const uv=clo ? [uvs[q],uvs[q+1]] : sleeve ? (long?longSleeveUV:sleeveUV)(px,py,pz,left) : bodyUV(px,py,pz-centerDepth(py),back);
         vertices.set([px,py,pz, normals[p],normals[p+1],normals[p+2], ambient[index]/255,
           uvs[q],uvs[q+1], uv[0],uv[1],region],out);
       }
@@ -134,6 +146,9 @@
       vec3 fabric=uColor*lighting*(1.+.32*seams)*(1.+mix(.17,.06,uPoly)*grain);
       fabric+=mix(vec3(.026,.034,.042),uColor*.12+.012,uPoly)*rim*(.25+.75*sky);
       fabric+=mix(vec3(.016),uColor*.21+vec3(.025*colorLight),uPoly)*spec*vAmbient;
+      if(vPanel.z < -3.5) fabric*=.87;
+      else if(vPanel.z < -2.5) fabric=vec3(.34,.285,.20)*lighting+vec3(.16)*spec;
+      else if(vPanel.z < -1.5) fabric=vec3(.16,.155,.145)*lighting;
       vec4 art=vec4(0.);
       if(vPanel.z>=0. && all(greaterThanEqual(vPanel.xy,vec2(0.))) && all(lessThanEqual(vPanel.xy,vec2(1.)))) {
         float region=floor(vPanel.z+.5);
@@ -298,6 +313,10 @@
     <output aria-label="Aproximação">100%</output><button type="button" data-factor="1.2" aria-label="Aproximar">+</button>
     <button type="button" data-reset>Reenquadrar</button></div></div>`;
     container.appendChild(pane);
+    const credits=document.createElement('a');
+    credits.className='sb-garment-credit';credits.textContent='Créditos do modelo';
+    credits.href=new URL('CREDITOS.txt',assetRoot).href;credits.target='_blank';credits.rel='noopener';
+    credits.hidden=true;pane.querySelector('.sb-garment-tools').appendChild(credits);
     const canvas=pane.querySelector('canvas'), message=pane.querySelector('.sb-garment-message');
     const controls=pane.querySelector('.sb-garment-tools'), readout=pane.querySelector('output');
     const angleGroup=pane.querySelector('.sb-garment-angles');
@@ -352,12 +371,17 @@
       gpu?.destroy();
       gpu=graphics(canvas,gl,geometry);
       const target=gpu;activeModel=type;uploadedScene=null;
-      weavePending=loadImage(new URL(models[type].detail,assetRoot).href).then(image=>{
+      credits.hidden=type!=='jacket';
+      const name={short:'Camiseta de manga curta',long:'Camiseta de manga longa',jacket:'Moletom com capuz'}[type];
+      pane.setAttribute('aria-label',name+' de referência em 3D');
+      canvas.setAttribute('aria-label',name+' em 3D. Arraste ou use as setas para girar, mais e menos para aproximar.');
+      const detail=models[type].detail;
+      weavePending=detail ? loadImage(new URL(detail,assetRoot).href).then(image=>{
         if(destroyed || target!==gpu) return;
         const swatch=document.createElement('canvas');swatch.width=swatch.height=Math.min(2048,gpu.atlasSize);
         swatch.getContext('2d').drawImage(image,0,0,swatch.width,swatch.height);
         gpu.upload(1,swatch);queue();
-      }).catch(()=>{}); // Geometry and the fine knit remain usable if the optional detail image is unavailable.
+      }).catch(()=>{}) : Promise.resolve(); // Cloth geometry and knit are independent of a baked detail atlas.
       queue();
     }
     async function update(options={}) {
@@ -394,12 +418,14 @@
       let waiting;
       do {waiting=pending;await waiting;await weavePending;} while(waiting!==pending);
       if(!gpu || destroyed || renderVersion!==revision || !message.hidden) throw new Error('A prévia 3D ainda não está disponível.');
+      const credit=activeModel==='jacket';
       draw();
       const out=document.createElement('canvas');out.width=canvas.width;out.height=canvas.height;
       const ctx=out.getContext('2d'), bg=ctx.createRadialGradient(out.width*.4,out.height*.28,1,out.width*.49,out.height*.5,out.width*.86);
       bg.addColorStop(0,'#f0eee8');bg.addColorStop(1,'#cbc8be');ctx.fillStyle=bg;ctx.fillRect(0,0,out.width,out.height);
       ctx.drawImage(canvas,0,0);
-      return new Promise((resolve,reject)=>out.toBlob(blob=>blob?resolve(blob):reject(Error('Não foi possível exportar a prévia.')),'image/png'));
+      const result=await new Promise((resolve,reject)=>out.toBlob(blob=>blob?resolve(blob):reject(Error('Não foi possível exportar a prévia.')),'image/png'));
+      return credit ? creditHoodiePNG(result) : result;
     }
     listen(pane,'click',event=>{
       const btn=event.target.closest('button');if(!btn)return;
@@ -448,6 +474,28 @@
         gl?.getExtension('WEBGL_lose_context')?.loseContext();pane.remove();
       }
     };
+  }
+  // Preserve the author's attribution when the rendered garment leaves the app.
+  // PNG tEXt metadata keeps the image itself clear for the print shop.
+  function creditHoodiePNG(blob) {
+    const fields={
+      Author:'Hoodie by Virtual Pandora',
+      Source:'https://sketchfab.com/3d-models/hoodie-97611a53e3b846f69e0655b210f72b2f',
+      Copyright:'3D model CC BY 4.0: https://creativecommons.org/licenses/by/4.0/',
+      Description:'Model optimized, unbranded, recolored and remapped for Mockup SB. The attribution applies to the 3D garment.'
+    };
+    const chunks=Object.entries(fields).map(([name,value])=>{
+      const data=new TextEncoder().encode('tEXt'+name+'\0'+value);
+      const record=new Uint8Array(8+data.length);const view=new DataView(record.buffer);
+      view.setUint32(0,data.length-4);record.set(data,4);
+      let crc=0xffffffff;
+      for(const byte of data) {
+        crc^=byte;
+        for(let bit=0;bit<8;bit++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+      }
+      view.setUint32(record.length-4,(crc^0xffffffff)>>>0);return record;
+    });
+    return new Blob([blob.slice(0,-12),...chunks,blob.slice(-12)],{type:'image/png'});
   }
   window.SBGarment3D=Object.freeze({mount,supports:garment=>Object.hasOwn(models,garment)});
 })();

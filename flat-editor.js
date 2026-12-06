@@ -76,7 +76,10 @@
         ctx.moveTo(.02,.045); ctx.quadraticCurveTo(.09,.175,.016,.28);
         ctx.moveTo(.98,.045); ctx.quadraticCurveTo(.91,.175,.984,.28);
         ctx.moveTo(.28,.004); ctx.bezierCurveTo(.35,side==='front'?.177:.073,.65,side==='front'?.177:.073,.72,.004);
-        if(garment==='jacket' && side==='front') { ctx.moveTo(.5,.108);ctx.lineTo(.5,.983); }
+        if(garment==='jacket' && side==='front') {
+          ctx.moveTo(.31,.66);ctx.lineTo(.69,.66);ctx.quadraticCurveTo(.71,.75,.81,.80);
+          ctx.lineTo(.81,.90);ctx.lineTo(.19,.90);ctx.lineTo(.19,.80);ctx.quadraticCurveTo(.29,.75,.31,.66);
+        }
       }
       ctx.stroke(); ctx.restore();
     }
@@ -89,6 +92,12 @@
       current=layers.map((layer,index)=>({...layer,bitmap:imgs[index]}));
       ctx.fillStyle='#252725'; ctx.fillRect(0,0,W,H);
       ctx.save(); pathToCanvas();
+      if(garment==='jacket' && !sleeve(side)){
+        ctx.beginPath();ctx.moveTo(.295,.025);ctx.quadraticCurveTo(.32,-.105,.50,-.112);
+        ctx.quadraticCurveTo(.68,-.105,.705,.025);ctx.quadraticCurveTo(.52,.17,.295,.025);
+        ctx.fillStyle=side==='front'?'#344541':'#4a5d59';ctx.fill();
+        ctx.strokeStyle='#96a29b';ctx.lineWidth=2/w;ctx.stroke();
+      }
       ctx.fillStyle='#425451';ctx.fill(path);ctx.strokeStyle='#96a29b';ctx.lineWidth=2/w;ctx.stroke(path);
       ctx.restore(); seams();
       ctx.save(); pathToCanvas(); ctx.clip(path);ctx.setTransform(1,0,0,1,0,0);

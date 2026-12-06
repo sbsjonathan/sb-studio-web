@@ -1,0 +1,16 @@
+Modelos tridimensionais do Mockup SB e do SB STUDIO
+
+Hoodie — Virtual Pandora, 2021
+https://sketchfab.com/3d-models/hoodie-97611a53e3b846f69e0655b210f72b2f
+Licença Creative Commons Atribuição 4.0 Internacional (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Adaptação para o simulador: geometria otimizada e reorientada, material de
+algodão e painéis para posicionamento de estampas na frente, nas costas
+e nas mangas.
+
+White Crew Neck T-Shirt e Long Sleeve T-Shirt — Mint
+https://mint.gg/free-3d-models/white-crew-neck-t-shirt
+https://mint.gg/free-3d-models/long-sleeve-t-shirt
+Disponibilizados sob CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+Geometrias e mapas de tecido adaptados ao simulador.
