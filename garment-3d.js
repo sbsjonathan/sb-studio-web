@@ -9,8 +9,11 @@
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
   const models = {
-    short: {source:'regular-tee.js',detail:'regular-tee-light.webp',factory:'makeSBRegularTeeMesh',registered:true,openPanels:true,regularJersey:true,
-      credit:{author:'Standard Fit T-Shirt by Open+Pattern',source:'https://openpattern.io/product/standard-fit-t-shirt/'}},
+    short: {source:'binarycloth-tee.js',factory:'makeSBBinaryClothTee',registered:true,openPanels:true,
+      detail:'binarycloth-tee-color.webp',relief:'binarycloth-tee-normal.webp',material:'binarycloth-tee-material.webp',normalY:1,
+      // Mean surface normals across a 6 cm transfer on each outer sleeve.
+      sleeveViews:{leftSleeve:[88,17],rightSleeve:[-84,17]},
+      credit:{author:'Men Regular Apparel Fit Sporty T-Shirt by BINARYCLOTH',source:'https://sketchfab.com/3d-models/men-regular-apparel-fit-sporty-t-shirt-4d055bb8c1e04549a4b2dac7b27ebb2c'}},
     long: {source:'studio-long.js',detail:'studio-long-light.webp',relief:'studio-long-normal.webp',
       factory:'makeSBStudioLong',registered:true,openPanels:true,normalY:1,
       credit:{author:'Dickies Long Sleeve Shirt by Kodie Russell',source:'https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e'}},
@@ -251,10 +254,61 @@
     varying vec2 vUV;
     varying vec4 vTangent;
     uniform vec3 uRight,uUp,uEye,uColor;
-    uniform float uPoly,uBorder,uPass,uMapContrast,uOpenPanels,uNormalY,uRegularJersey;
+    uniform float uPoly,uBorder,uPass,uMapContrast,uOpenPanels,uNormalY,uMaterialMap;
     uniform vec2 uBlur;
-    uniform sampler2D uArt,uWeave,uKnit,uRelief,uShadow;
+    uniform sampler2D uArt,uWeave,uKnit,uRelief,uShadow,uOrm;
     float ridge(float distance) { return exp(-distance*distance); }
+    vec4 transfer(bool inside) {
+      if(inside || vPanel.z<0. || any(lessThan(vPanel.xy,vec2(0.))) || any(greaterThan(vPanel.xy,vec2(1.)))) return vec4(0.);
+      float region=floor(vPanel.z+.5);
+      vec2 offset=vec2(mod(region,2.),floor(region/2.));
+      return texture2D(uArt,(offset+clamp(vPanel.xy,uBorder,1.-uBorder))*.5);
+    }
+    // Direct glTF metallic-roughness lighting. A wide key, fill and
+    // hemisphere illuminate the original normals and baked occlusion.
+    vec3 softbox(vec3 n,vec3 eye,vec3 dir,vec3 diffuseColor,vec3 f0,float rough) {
+      const float pi=3.14159265;
+      vec3 halfVector=normalize(eye+dir);
+      float nl=max(dot(n,dir),0.),nv=max(dot(n,eye),.02);
+      float nh=max(dot(n,halfVector),0.),vh=max(dot(eye,halfVector),0.);
+      float alpha=rough*rough,alpha2=alpha*alpha;
+      float denom=nh*nh*(alpha2-1.)+1.;
+      float distribution=alpha2/max(pi*denom*denom,.0001);
+      float ggxL=nv*sqrt(alpha2+(1.-alpha2)*nl*nl);
+      float ggxV=nl*sqrt(alpha2+(1.-alpha2)*nv*nv);
+      float visibility=.5/max(ggxL+ggxV,.0001);
+      vec3 fresnel=f0+(1.-f0)*pow(1.-vh,5.);
+      return nl*(diffuseColor*(1.-fresnel)+pi*distribution*visibility*fresnel);
+    }
+    vec3 gltfFabric(vec3 n,vec3 eye,vec3 key,vec3 fill,vec4 art,bool inside) {
+      vec3 orm=texture2D(uOrm,vUV).rgb;
+      // A neutral swatch retains the photographed knit and seam values;
+      // all four printable panels use an independent, true-scale UV set.
+      float pigment=texture2D(uWeave,vUV).r*(255./222.);
+      vec3 base=pow(clamp(uColor*pigment,0.,1.),vec3(2.2));
+      float dark=1.-smoothstep(.15,.4,max(uColor.r,max(uColor.g,uColor.b)));
+      base*=1.-.24*dark*uPoly;
+      base=mix(base,pow(art.rgb,vec3(2.2)),art.a);
+      float rough=clamp(mix(orm.g,orm.g*.75,uPoly),.13,1.);
+      float metal=orm.b*(1.-art.a);
+      vec3 diffuseColor=base*(1.-metal);
+      vec3 f0=mix(vec3(.027),base,metal);
+      float sky=.5+.5*n.y;
+      float occlusion=orm.r;
+      vec3 ambient=diffuseColor*(.49+.195*sky)*occlusion;
+      vec3 lit=ambient+.79*softbox(n,eye,key,diffuseColor,f0,rough)
+                      +.19*softbox(n,eye,fill,diffuseColor,f0,rough);
+      if(inside) lit*=.37+.34*smoothstep(.58,.98,vPos.y)+.08*sky;
+      // Roll off the white jersey's bright reflections before conversion to
+      // display colour. A single luminance gain preserves the warm dye and
+      // lets the knit and shoulder folds remain visible against the backdrop.
+      float whiteDye=smoothstep(.72,.91,min(uColor.r,min(uColor.g,uColor.b)));
+      float luminance=dot(lit,vec3(.2126,.7152,.0722));
+      float excess=max(0.,luminance-.68);
+      float compressed=min(luminance,.68)+excess/(1.+excess/.28);
+      lit*=mix(1.,compressed/max(.0001,luminance),whiteDye*(1.-art.a));
+      return pow(max(lit,vec3(0.)),vec3(1./2.2));
+    }
     void main() {
       if(uPass>2.5) {
         gl_FragColor=vec4(0.,0.,0.,texture2D(uShadow,vUV).a*.205*smoothstep(-.07,.15,uEye.y));return;
@@ -277,6 +331,10 @@
       }
       vec3 key=normalize(-.78*uRight+1.02*uUp+.88*uEye);
       vec3 fill=normalize(.85*uRight+.25*uUp+.15*uEye);
+      vec4 art=transfer(inside);
+      if(uMaterialMap>.5) {
+        gl_FragColor=vec4(gltfFabric(N,V,key,fill,art,inside),1.);return;
+      }
       float k=max(dot(N,key),0.), f=max(dot(N,fill),0.), sky=clamp(N.y*.5+.5,0.,1.);
       float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
       vec3 weights=pow(abs(N),vec3(4.)); weights/=max(.0001,weights.x+weights.y+weights.z);
@@ -297,50 +355,20 @@
       light+=mix(.0019,.0008,uPoly)*(spec+.72*rim*sky)*vAmbient;
       light+=albedo*mix(.025,.14,uPoly)*spec*vAmbient;
       vec3 fabric=pow(max(light,vec3(0.)),vec3(1./2.2))*(1.+mix(.13,.05,uPoly)*grain);
-      if(uRegularJersey<.5 && vPanel.z>=0. && vPanel.z<3.5 && vPanel.y>.92 && vPanel.y<=1.) {
+      if(vPanel.z>=0. && vPanel.z<3.5 && vPanel.y>.92 && vPanel.y<=1.) {
         float hem=vPanel.z<1.5?.959:.942;
         float rolled=ridge((vPanel.y-hem)/.0048);
         float thread=ridge((vPanel.y-hem-.005)/.0019)+.7*ridge((vPanel.y-hem-.010)/.0019);
         float stitch=.5+.5*cos(vPanel.x*(vPanel.z<1.5?540.:210.));
         fabric*=1.-.085*rolled+.07*thread*(.38+.62*stitch);
       }
-      // Softboxes light the actual CLO folds and a baked visibility term
-      // keeps the underarm and collar recesses grounded as the piece turns.
-      if(uRegularJersey>.5) {
-        float response=.732+.275*diffuse+.080*f+.046*sky;
-        float form=response*(.61+.39*vAmbient);
-        float thread=clamp(1.+.85*(seams-.014),.72,1.2);
-        fabric=uColor*form*thread*(1.+.055*grain);
-        float peak=max(fabric.r,max(fabric.g,fabric.b));
-        fabric/=1.+.54*max(0.,peak-.91);
-        fabric+=(.008+uColor*(.013+.060*uPoly))*spec*vAmbient;
-        fabric+=.004*rim*sky;
-      }
-      if(vPanel.z < -7.5) {
-        // The bound back-neck seam sits inside the opening and follows
-        // the original neckline, including the transition below its rim.
-        float depth=smoothstep(.02,.9,vUV.y);
-        fabric=uColor*(.69+.10*diffuse+.075*sky-.105*depth)*(1.+.032*grain);
-      }
-      else if(vPanel.z < -6.5) fabric*=.973;
-      else if(vPanel.z < -5.5) {
-        float rib=.5+.5*cos(6.2831853*205.*vUV.x);
-        fabric*=uRegularJersey>.5?.934+.028*rib:.89+.035*cos(vUV.x*2200.);
-      }
+      if(vPanel.z < -6.5) fabric*=.973;
+      else if(vPanel.z < -5.5) fabric*=.89+.035*cos(vUV.x*2200.);
       else if(vPanel.z < -4.5) fabric=vec3(.26,.25,.235)*lighting;
       else if(vPanel.z < -3.5) fabric*=.87;
       else if(vPanel.z < -2.5) fabric=vec3(.34,.285,.20)*lighting+vec3(.16)*spec;
       else if(vPanel.z < -1.5) fabric=vec3(.16,.155,.145)*lighting;
-      vec4 art=vec4(0.);
-      if(inside && vPanel.z> -7.5) {
-        float opening=smoothstep(.58,.98,vPos.y);
-        fabric*=uRegularJersey>.5 ? .51+.18*opening+.07*sky+.05*f : .64;
-      }
-      if(!inside && vPanel.z>=0. && all(greaterThanEqual(vPanel.xy,vec2(0.))) && all(lessThanEqual(vPanel.xy,vec2(1.)))) {
-        float region=floor(vPanel.z+.5);
-        vec2 offset=vec2(mod(region,2.),floor(region/2.));
-        art=texture2D(uArt,(offset+clamp(vPanel.xy,uBorder,1.-uBorder))*.5);
-      }
+      if(inside) fabric*=.64;
       vec3 printed=art.rgb*(.74+.22*k+.05*sky)*(.72+.28*vAmbient)*(1.+.04*grain);
       gl_FragColor=vec4(mix(fabric,printed,art.a),1.);
     }`;
@@ -390,9 +418,9 @@
     }
     attr('aPos',3,0);attr('aNormal',3,3);attr('aAmbient',1,6);attr('aUV',2,7);attr('aPanel',3,9);attr('aTangent',4,12);
     const uniforms={};
-    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Pass','Blur','MapContrast','OpenPanels','NormalY','RegularJersey'])
+    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Orm','Pass','Blur','MapContrast','OpenPanels','NormalY','MaterialMap'])
       uniforms[name]=gl.getUniformLocation(program,'u'+name);
-    const textures=['Art','Weave','Knit','Relief','Shadow'].map((key,unit)=>{
+    const textures=['Art','Weave','Knit','Relief','Shadow','Orm'].map((key,unit)=>{
       gl.uniform1i(uniforms[key],unit); return gl.createTexture();
     });
     function upload(unit, source, repeat=false) {
@@ -407,6 +435,7 @@
     upload(0,empty);upload(4,empty);
     const ctx=empty.getContext('2d');ctx.fillStyle='#808080';ctx.fillRect(0,0,1,1);
     upload(1,empty);upload(2,knit(),true);
+    ctx.fillStyle='#ffff00';ctx.fillRect(0,0,1,1);upload(5,empty);
     ctx.fillStyle='#8080ff';ctx.fillRect(0,0,1,1);upload(3,empty);
     gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
     const atlasSize=Math.min(2048,2**Math.floor(Math.log2(gl.getParameter(gl.MAX_TEXTURE_SIZE))));
@@ -414,7 +443,7 @@
     gl.uniform1f(uniforms.MapContrast,model.detailContrast??.62);
     gl.uniform1f(uniforms.OpenPanels,model.openPanels?1:0);
     gl.uniform1f(uniforms.NormalY,model.relief?(model.normalY??-1):0);
-    gl.uniform1f(uniforms.RegularJersey,model.regularJersey?1:0);
+    gl.uniform1f(uniforms.MaterialMap,model.material?1:0);
     const shadows=[0,1].map(()=>{
       const framebuffer=gl.createFramebuffer(),texture=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D,texture);
@@ -498,7 +527,7 @@
       }
     }
     const grid = options.grid ? [width,length,sleeveWidth,sleeveLength] : null;
-    return {layers,grid,ink:options.ink || 'original',color:rgb.map(n=>n/255),poly,bodyWidth:(width/length)/(52/72)};
+    return {garment:options.garment || 'short',layers,grid,ink:options.ink || 'original',color:rgb.map(n=>n/255),poly,bodyWidth:(width/length)/(52/72)};
   }
   function sameArt(a,b) {
     if(!a || a.ink!==b.ink || String(a.grid)!==String(b.grid)) return false;
@@ -572,6 +601,12 @@
     <output aria-label="Aproximação">100%</output><button type="button" data-factor="1.2" aria-label="Aproximar">+</button>
     <button type="button" data-reset>Reenquadrar</button></div></div>`;
     container.appendChild(pane);
+    const referenceLink=document.createElement('a');
+    referenceLink.className='sb-garment-credit';
+    referenceLink.href='https://www.pacdora.com/pt/mockup-detail/pocket-t-shirt-mockup-700040';
+    referenceLink.target='_blank';referenceLink.rel='noopener noreferrer';
+    referenceLink.textContent='Ver modelo 700040 na Pacdora ↗';
+    referenceLink.hidden=true;pane.querySelector('.sb-garment-tools').appendChild(referenceLink);
     const credits=document.createElement('a');
     credits.className='sb-garment-credit';credits.textContent='Créditos do modelo';
     credits.href=new URL('CREDITOS.txt',assetRoot).href;credits.target='_blank';credits.rel='noopener';
@@ -643,7 +678,8 @@
       const face=({left:'leftSleeve',right:'rightSleeve',side:'leftSleeve'})[key]||key;
       if(!Object.hasOwn(angles,face)) return;
       stopMotion();
-      Object.assign(state,{yaw:angles[face],pitch:.16,face});selection();
+      const view=models[scene?.garment]?.sleeveViews?.[face];
+      Object.assign(state,{yaw:view?view[0]*Math.PI/180:angles[face],pitch:view?view[1]*Math.PI/180:.16,face});selection();
     }
     function zoomBy(value,x,y) {
       const old=state.zoom;
@@ -669,15 +705,17 @@
       gpu?.destroy();
       gpu=graphics(canvas,gl,geometry,models[type]);
       const target=gpu;activeModel=type;uploadedScene=null;
+      referenceLink.hidden=type!=='short';
       credits.hidden=!models[type].credit;
       const name={short:'Camiseta regular de manga curta',long:'Camiseta de manga longa',jacket:'Moletom com capuz'}[type];
       pane.setAttribute('aria-label',name+' de referência em 3D');
       setTool(tool);
-      weavePending=Promise.all([[1,models[type].detail],[3,models[type].relief]].map(async([unit,file])=>{
+      weavePending=Promise.all([[1,models[type].detail],[3,models[type].relief],[5,models[type].material]].map(async([unit,file])=>{
         if(!file) return;
         const image=await loadImage(new URL(file,assetRoot).href);
         if(destroyed || target!==gpu) return;
-        const swatch=document.createElement('canvas');swatch.width=swatch.height=Math.min(2048,gpu.atlasSize);
+        const swatch=document.createElement('canvas');
+        swatch.width=swatch.height=Math.min(gpu.atlasSize,2**Math.ceil(Math.log2(Math.max(image.naturalWidth,image.naturalHeight))));
         swatch.getContext('2d').drawImage(image,0,0,swatch.width,swatch.height);
         gpu.upload(unit,swatch);queue();
       })).then(()=>null,error=>error);
@@ -692,8 +730,11 @@
       }
       if(destroyed) return false;
       try {
+        const previousGarment=scene?.garment;
         scene=sceneFrom(options);
-        if(options.side && options.side!==lastSide) {lastSide=options.side;setView(lastSide);}
+        if(options.side && (options.side!==lastSide || (previousGarment!==type && state.face===options.side))) {
+          lastSide=options.side;setView(lastSide);
+        }
         if(!gpu || type!==activeModel) notice('Carregando a peça em 3D…',false);
         gl=gl || canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true});
         if(!gl || gl.isContextLost()) throw new Error('O 3D está indisponível neste navegador. A edição continua em 2D.');

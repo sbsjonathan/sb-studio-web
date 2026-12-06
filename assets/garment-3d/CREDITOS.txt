@@ -8,12 +8,15 @@ Adaptação para o simulador: geometria otimizada e reorientada, material de
 algodão e painéis para posicionamento de estampas na frente, nas costas
 e nas mangas.
 
-Standard Fit T-Shirt — Open+Pattern
-https://openpattern.io/product/standard-fit-t-shirt/
+Men Regular Apparel Fit Sporty T-Shirt — BINARYCLOTH, 2022
+https://sketchfab.com/3d-models/men-regular-apparel-fit-sporty-t-shirt-4d055bb8c1e04549a4b2dac7b27ebb2c
+Arquivo de origem distribuído pelo estúdio, MEN-RAGLAN-TEE-01-BCVAR1012
+https://cdn.binarycloth.com/wp-content/uploads/2023/10/01150052/MEN-RAGLAN-TEE-01-BCVAR1012.zip
 Licença Creative Commons Atribuição 4.0 Internacional (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
-Camiseta regular de manga curta. O estúdio adaptou a malha para a escala
-da peça M, os materiais e o posicionamento de estampas em cada painel.
+O Mockup SB utiliza a peça na pose original e adaptou a representação da
+malha para o navegador. A versão lisa recebe a cor escolhida no simulador
+e usa áreas de impressão próprias para a frente, as costas e as mangas.
 
 Dickies Long Sleeve Shirt — Kodie Russell
 https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e
