@@ -1,7 +1,7 @@
 {
   "id": "./calibrador",
-  "name": "CALIBRADOR STUDIO",
-  "short_name": "CALIBRADOR STUDIO",
+  "name": "Mockup SB",
+  "short_name": "Mockup SB",
   "lang": "pt-BR",
   "start_url": "./calibrador.html",
   "scope": "./calibrador",

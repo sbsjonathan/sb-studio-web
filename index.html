@@ -13,9 +13,11 @@
   <link rel="apple-touch-icon" href="assets/sb-apple-touch.png">
   <link rel="icon" href="assets/sb-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="garment-3d.css">
   <script defer src="catalog.js"></script>
   <script defer src="media.js"></script>
   <script defer src="projection.js"></script>
+  <script defer src="physical-projection.js"></script>
   <script defer src="mockup.js"></script>
   <script defer src="components.js"></script>
   <script defer src="views.js"></script>
@@ -23,6 +25,7 @@
   <script defer src="studio-package.js"></script>
   <script defer src="package-library.js"></script>
   <script defer src="package-folder.js"></script>
+  <script defer src="garment-3d.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -59,6 +62,14 @@
     </div>
     <div class="workbench">
       <div id="stage-home">
+        <div class="studio-view-bar">
+          <div class="studio-dimensions" role="group" aria-label="Modo de visualização">
+            <button id="view-photo" type="button" aria-pressed="true">2D · Fotos</button>
+            <button id="view-orbit" type="button" aria-pressed="false">3D · Girar peça</button>
+          </div>
+          <span id="studio-view-info"></span>
+        </div>
+        <div id="studio-orbit" aria-label="Camiseta em três dimensões" hidden></div>
         <section class="stage" id="stage" aria-label="Prévia da camiseta no manequim">
           <div class="plate-shell"><canvas id="mockup" width="1536" height="1024" role="img" aria-label="Camiseta personalizada em um manequim"></canvas><div class="layer-guides" id="guides" aria-hidden="true"></div></div>
           <div class="stage-shade"></div>
@@ -105,7 +116,7 @@
       <div class="library-head">
         <div class="library-title"><h2 id="library-heading">Estampas</h2><span id="art-count" class="count"></span></div>
         <div class="library-tools">
-          <a href="./calibrador.html" class="calibrate-link">CALIBRADOR STUDIO</a>
+          <a href="./calibrador.html" class="calibrate-link">Mockup SB</a>
           <button type="button" id="import-art">Abrir arquivo</button>
           <button type="button" id="import-folder">Abrir pasta</button>
           <button type="button" id="refresh-folder" hidden>Reler pasta</button>

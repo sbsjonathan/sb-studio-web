@@ -929,3 +929,30 @@ dialog button {
   font-size:.83rem;
   text-underline-offset:3px;
 }
+
+.display-selector {display:grid;align-content:start;gap:5px}
+.display-selector > span {color:var(--muted);font-size:.86rem;font-weight:550}
+#display-mode {width:max-content;max-width:100%}
+#display-mode button {min-width:44px}
+#model-label {grid-column:1 / -1}
+#orbit-stage {width:100%; min-height:280px}
+#side {flex-wrap:wrap}
+#reference {padding:15px;border-bottom:1px solid var(--line)}
+#reference summary {cursor:pointer;line-height:1.5;font-weight:600}
+#reference-size {display:inline-block;margin-left:.4em;color:var(--accent);font-size:.82rem;white-space:nowrap}
+#reference-status,.metric-hint {margin:8px 0 11px;color:var(--muted);font-size:.82rem;line-height:1.5}
+#reference-source {display:block;margin:0 0 12px;color:var(--accent);text-underline-offset:3px;font-size:.8rem}
+.metric-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric-fields b {font-weight:inherit}
+.pos-unit {font-size:.8rem}
+.edge-distances {margin:10px 0 0;color:#ded8d0;font-size:.82rem}
+.edge-distances.outside {color:#ffad89}
+#reference-form button,#align-center {margin-top:10px;font-size:.82rem}
+.delivery {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:14px}
+@media(max-width:650px){
+  .plane.flat-plane {aspect-ratio:960/1000}
+  #side {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  #side button {font-size:.8rem;min-height:44px}
+  #reference {padding:13px}
+  .delivery button {flex:1;min-height:44px}
+}

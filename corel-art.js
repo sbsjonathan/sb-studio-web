@@ -103,11 +103,22 @@
     return cropped;
   }
 
-  function imageAsset(source, name) {
+  function imageAsset(source, name, root, bounds) {
     const id = 'cdr-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2,'0')).join('');
     const src = source.toDataURL('image/png');
     if (!src.startsWith('data:image/png;base64,') || src.length > 32 * 1024 * 1024) throw Error('Esta imagem do CorelDRAW é grande demais para incorporar.');
-    return {id, name, src, width:source.width, height:source.height};
+    // The preview bitmap was cropped in viewport pixels. An outer viewBox
+    // applies the identical crop to the original vector paths and transforms.
+    const svg = root.ownerDocument.createElementNS(root.namespaceURI,'svg');
+    svg.setAttribute('viewBox',[bounds.x,bounds.y,bounds.w,bounds.h].join(' '));
+    svg.setAttribute('width',bounds.w); svg.setAttribute('height',bounds.h);
+    const drawing = root.cloneNode(true);
+    // visitVisible marks sibling graphic branches while splitting Corel objects.
+    for (const node of drawing.querySelectorAll('[style]')) {
+      if (node.style?.display === 'none' && node.style.getPropertyPriority('display') === 'important') node.remove();
+    }
+    svg.appendChild(drawing);
+    return {id, name, src, width:source.width, height:source.height, svg:new XMLSerializer().serializeToString(svg)};
   }
 
   function sameInk(original, rebuilt) {
@@ -143,9 +154,9 @@
     return bounds.x >= area.x && bounds.y >= area.y && bounds.x+bounds.w <= area.x+area.w && bounds.y+bounds.h <= area.y+area.h;
   }
 
-  function partOf(cropped, bounds, area, name) {
+  function partOf(cropped, bounds, area, name, root) {
     const box = {x:(bounds.x-area.x)/area.w, y:(bounds.y-area.y)/area.h, w:bounds.w/area.w, h:bounds.h/area.h};
-    return {image:imageAsset(cropped, name), box};
+    return {image:imageAsset(cropped, name, root, bounds), box};
   }
 
   async function splitGroup(root, surface, area, original, bounds, nodes, sourceGroup) {
@@ -162,8 +173,8 @@
         const cropCanvas = crop(surface, box);
         try {
           const name = label(node, index);
-          const item = partOf(cropCanvas, box, area, name === sourceGroup.name ? name : clean(sourceGroup.name + ' · ' + name));
-          bytes += item.image.src.length;
+          const item = partOf(cropCanvas, box, area, name === sourceGroup.name ? name : clean(sourceGroup.name + ' · ' + name), root);
+          bytes += item.image.src.length + item.image.svg.length;
           if (bytes > 64*1024*1024) { valid = false; return; }
           result.push({...item, sourceGroup});
           ctx.drawImage(cropCanvas, box.x-bounds.x, box.y-bounds.y);
@@ -200,12 +211,12 @@
       if (!area) throw Error('Esta página não contém arte visível.');
       wholeCanvas = crop(surface, area);
       const name = clean(String(fileName || '').replace(/\.(?:cdr|svg)$/i, '')) || 'Arte';
-      const whole = imageAsset(wholeCanvas, name);
+      const whole = imageAsset(wholeCanvas, name, root, area);
       const parts = [], objects = [];
       if (!nodes.length) return {whole, parts, objects, canExpand:false};
       proof = canvas(area.w, area.h);
       const proofCtx = proof.getContext('2d', {willReadFrequently:true});
-      let totalBytes = whole.src.length, objectBytes = 0, valid = true, canExpand = false;
+      let totalBytes = whole.src.length + whole.svg.length, objectBytes = 0, valid = true, canExpand = false;
       await visitVisible(nodes, async (node,i) => {
         if (!valid) return;
         const bounds = await paint(root, surface);
@@ -216,8 +227,8 @@
         const part = crop(surface, bounds);
         try {
           const name = label(node,i,metadata);
-          const element = partOf(part,bounds,area,name);
-          totalBytes += element.image.src.length;
+          const element = partOf(part,bounds,area,name,root);
+          totalBytes += element.image.src.length + element.image.svg.length;
           if (totalBytes > 64 * 1024 * 1024) { valid = false; return; }
           proofCtx.drawImage(part, left, top);
           parts.push(element);
@@ -225,7 +236,7 @@
           if (detail === 'objects' && objectBytes <= 64*1024*1024) {
             const items = children[i].length ? await splitGroup(root,surface,area,part,bounds,children[i],{key:'group-'+i,name}) : [];
             if (!items.length) items.push(element);
-            objectBytes += items.reduce((sum,p) => sum + p.image.src.length, 0);
+            objectBytes += items.reduce((sum,p) => sum + p.image.src.length + p.image.svg.length, 0);
             if (objectBytes <= 64*1024*1024) objects.push(...items);
             else objects.length = 0;
           }

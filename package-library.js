@@ -37,9 +37,9 @@
     return [...combined.values()].sort((a,b) => a.name.localeCompare(b.name,'pt-BR'));
   }
   async function thumbnail(pkg) {
-    const part = pkg.sides.front[0] || pkg.sides.back[0];
+    const part = Object.values(pkg.sides).find(layers => layers.length)?.[0];
     const image = pkg.images.find(item => item.id===part?.imageId);
-    if (!image) throw new Error('A estampa precisa de um elemento na frente ou nas costas.');
+    if (!image) throw new Error('A estampa precisa de pelo menos um elemento na peça.');
     const img = new Image();
     img.src = image.src;
     await img.decode();

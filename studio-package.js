@@ -2,7 +2,11 @@
   'use strict';
 
   const format = 'sb-studio-estampa';
-  const sides = ['front', 'back'];
+  const bodySides = ['front', 'back'];
+  const sides = [...bodySides, 'leftSleeve', 'rightSleeve'];
+  const oppositeSide = {front:'back', back:'front', leftSleeve:'rightSleeve', rightSleeve:'leftSleeve'};
+  const referenceM = Object.freeze({size:'M', garment:'short', widthCm:52, lengthCm:72, sleeveWidthCm:18, sleeveLengthCm:20, measured:false});
+  const emptySides = keys => Object.fromEntries(keys.map(key => [key, []]));
   const filesMax = 64 * 1024 * 1024;
   const imageMax = 24 * 1024 * 1024;
   const validImages = new WeakMap();
@@ -50,14 +54,88 @@
   }
 
   function create(name = 'Nova estampa') {
-    return {format, version:1, id:uid(), name:label(name), images:[], sides:{front:[], back:[]}, groups:{front:[], back:[]}, overrides:{}};
+    return {format, version:2, reference:{...referenceM}, id:uid(), name:label(name), images:[], sides:emptySides(sides), groups:emptySides(sides), overrides:{}};
   }
-  function getLayers(pkg, model, side, garment = 'short') {
+  function checkedReference(value) {
+    requireValue(object(value) && value.size === 'M' && ['short','long','jacket'].includes(value.garment) && typeof value.measured === 'boolean', 'Referência de peça M inválida.');
+    const out = {size:'M', garment:value.garment, measured:value.measured};
+    for (const key of ['widthCm','lengthCm','sleeveWidthCm','sleeveLengthCm']) {
+      requireValue(Number.isFinite(value[key]) && value[key] >= 1 && value[key] <= 200, 'Informe medidas da peça entre 1 e 200 cm.');
+      out[key] = value[key];
+    }
+    return out;
+  }
+  const referenceFor = pkg => pkg.version === 2 ? pkg.reference : null;
+  function panelDimensions(ref, side) {
+    return bodySides.includes(sideName(side))
+      ? {widthCm:ref.widthCm, lengthCm:ref.lengthCm}
+      : {widthCm:ref.sleeveWidthCm, lengthCm:ref.sleeveLengthCm};
+  }
+  function panelFor(pkg, side) {
+    const ref = referenceFor(pkg);
+    return ref ? panelDimensions(ref, side) : null;
+  }
+  function measureLayer(pkg, layer, side = 'front') {
+    const panel = panelFor(pkg, side);
+    if (!panel) return null;
+    const widthCm = layer.w * panel.widthCm;
+    const image = pkg.images.find(im => im.id === layer.imageId);
+    const aspect = layer.aspect || (image && image.width / image.height);
+    requireValue(Number.isFinite(aspect) && aspect > 0, 'Falta a proporção da arte.');
+    return {offsetXCm:(layer.x-.5)*panel.widthCm, centerYCm:layer.y*(layer.panelLengthCm || panel.lengthCm), widthCm, heightCm:widthCm/aspect};
+  }
+  function setReference(pkg, values) {
+    const prior = referenceFor(pkg);
+    const base = prior || referenceM;
+    const next = {...base, ...values};
+    if (base.garment !== next.garment && !own(values,'measured')) next.measured = false;
+    if (!own(values,'sleeveLengthCm') && (base.garment === 'short') !== (next.garment === 'short')) next.sleeveLengthCm = next.garment === 'short' ? 20 : 60;
+    const reference = checkedReference(next);
+    if (prior) {
+      // A change of blank keeps ink width, signed distance from the centreline
+      // and distance below the shoulder. Validate the whole design before committing.
+      const changes = [];
+      function adapt(target, side) {
+        const from = panelDimensions(prior, side), to = panelDimensions(reference, side);
+        const patch = {};
+        if (own(target,'x')) patch.x = .5 + (target.x-.5) * from.widthCm/to.widthCm;
+        if (own(target,'y')) patch.y = target.y*from.lengthCm/to.lengthCm;
+        if (own(target,'w')) patch.w = target.w*from.widthCm/to.widthCm;
+        try { coords(patch, true); }
+        catch { throw new Error('Uma arte fica fora das novas medidas. Reposicione ou reduza a arte antes de alterar a referência.'); }
+        changes.push([target,patch]);
+      }
+      for (const side of sides) for (const layer of pkg.sides[side]) adapt(layer,side);
+      for (const [key,overrides] of Object.entries(pkg.overrides)) {
+        for (const patch of Object.values(overrides)) adapt(patch,key.split('/')[1]);
+      }
+      for (const [target,patch] of changes) Object.assign(target,patch);
+    } else {
+      // Legacy projects retain their original photo-space coordinates until
+      // the editor explicitly adopts physical panels; they carry no source ruler.
+      for (const side of sides) {
+        pkg.sides[side] ||= [];
+        pkg.groups[side] ||= [];
+      }
+    }
+    pkg.reference = reference;
+    pkg.version = 2;
+    return reference;
+  }
+  function getLayers(pkg, model, side, garment = pkg.reference?.garment || 'short') {
     const byView = pkg.overrides[viewKey(model, side, garment)];
     const images = new Map(pkg.images.map(im => [im.id, im]));
-    return pkg.sides[side].map(layer => {
+    const panel = panelFor(pkg, side);
+    const otherSleeveLength = panel && !bodySides.includes(side) && (pkg.reference.garment === 'short') !== (garment === 'short');
+    const displayLength = otherSleeveLength ? (garment === 'short' ? 20 : 60) : panel?.lengthCm;
+    return (pkg.sides[side] || []).map(layer => {
       const im = images.get(layer.imageId);
-      return {...layer, ...byView?.[layer.id], src:im.src, aspect:im.width / im.height};
+      const placed = {...layer,...byView?.[layer.id]};
+      // A print 10 cm below the shoulder stays at 10 cm when trying a
+      // different cut. A forearm print can thus fall beyond a short cuff.
+      if (otherSleeveLength) placed.y *= panel.lengthCm/displayLength;
+      return {...placed, src:im.src, aspect:im.width / im.height,
+        ...(panel ? {surface:side,panelAspect:panel.widthCm/displayLength,panelLengthCm:displayLength} : {})};
     });
   }
   function checkPngHeader(bytes) {
@@ -88,7 +166,8 @@
     requireValue(!present || (present.src === image.src && present.width === image.width && present.height === image.height), 'Outra imagem já usa esse identificador.');
     requireValue(pkg.sides[side].length < 256 && (present || pkg.images.length < 128), 'O pacote atingiu o limite de elementos.');
     if (!present) {
-      const bytes = pkg.images.reduce((n, im) => n + im.src.length, image.src.length);
+      const size = im => im.src.length + (im.svg?.length || 0);
+      const bytes = pkg.images.reduce((n, im) => n + size(im), size(image));
       requireValue(bytes < filesMax, 'As imagens ultrapassam o limite de 64 MB do pacote.');
     }
     const layer = {id:uid(), imageId:image.id, name, ...position};
@@ -152,7 +231,7 @@
   }
   function copyLayers(pkg, side, layerIds, placements) {
     const layers = selectedLayers(pkg, side, layerIds);
-    const target = side === 'front' ? 'back' : 'front';
+    const target = oppositeSide[side];
     requireValue(pkg.sides[target].length + layers.length <= 256, 'A outra face atingiu o limite de elementos.');
     const ids = new Map();
     const copies = layers.map(layer => {
@@ -177,7 +256,7 @@
     for (const key of Object.keys(pkg.overrides)) {
       if (key.split('/')[1] === side) clearOverride(pkg, ...key.split('/'), layerId);
     }
-    if (!sides.some(s => pkg.sides[s].some(p => p.imageId === imageId))) {
+    if (!sides.some(s => pkg.sides[s]?.some(p => p.imageId === imageId))) {
       pkg.images = pkg.images.filter(im => im.id !== imageId);
     }
   }
@@ -315,6 +394,23 @@
       reader.readAsDataURL(blob);
     });
   }
+  function inkBounds(ctx, width, height) {
+    let left = width, top = height, right = -1, bottom = -1;
+    // Bounded strips avoid a second full-resolution pixel buffer on iPhone.
+    for (let row = 0; row < height; row += 96) {
+      const rows = Math.min(96,height-row);
+      const data = ctx.getImageData(0,row,width,rows).data;
+      for (let y=0,i=3; y<rows; y++) for (let x=0; x<width; x++,i+=4) {
+        if (!data[i]) continue;
+        if (x<left) left=x;
+        if (x>right) right=x;
+        if (row+y<top) top=row+y;
+        bottom=row+y;
+      }
+    }
+    requireValue(right >= left, 'A imagem está totalmente transparente.');
+    return {left,top,width:right-left+1,height:bottom-top+1};
+  }
   async function importImage(file) {
     requireValue(file instanceof Blob && file.size > 0 && file.size <= imageMax, 'Escolha uma imagem de até 24 MB.');
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -327,39 +423,60 @@
     const url = URL.createObjectURL(blob);
     try {
       const image = await load(url);
-      const width = image.naturalWidth, height = image.naturalHeight;
+      let width = image.naturalWidth, height = image.naturalHeight;
       dimensions(width, height);
       const canvas = document.createElement('canvas');
       canvas.width = width; canvas.height = height;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d',{willReadFrequently:mime !== 'image/jpeg'});
       requireValue(ctx, 'O navegador não conseguiu preparar a imagem.');
       ctx.drawImage(image, 0, 0);
+      const box = mime === 'image/jpeg' ? {left:0,top:0,width,height} : inkBounds(ctx,width,height);
+      const cropped = box.width !== width || box.height !== height;
+      if (cropped) {
+        width = box.width; height = box.height;
+        canvas.width = width; canvas.height = height;
+        ctx.drawImage(image,box.left,box.top,width,height,0,0,width,height);
+      }
       const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
       requireValue(png && png.size <= imageMax, 'A imagem convertida é grande demais. Reduza a resolução e importe novamente.');
       const name = (file.name || 'Imagem').replace(/\.[^.]+$/, '').slice(0, 240).replace(/[\x00-\x1f\x7f]/g, ' ').trim() || 'Imagem';
       const result = {id:uid(), name, width, height, src:await dataUrl(png)};
+      if (!mime) {
+        const svg = await blob.text();
+        result.svg = cropped
+          ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="'+[box.left,box.top,width,height].join(' ')+'" width="'+width+'" height="'+height+'">'+
+            new XMLSerializer().serializeToString(new DOMParser().parseFromString(svg,'image/svg+xml').documentElement)+'</svg>'
+          : svg;
+      }
       validImages.set(result, result.src);
       return result;
     } finally { URL.revokeObjectURL(url); }
   }
 
   async function normalize(raw) {
-    requireValue(object(raw) && raw.format === format && raw.version === 1, 'Formato de estampa ou versão incompatível.');
+    requireValue(object(raw) && raw.format === format && [1,2].includes(raw.version), 'Formato de estampa ou versão incompatível.');
     requireValue(Array.isArray(raw.images) && raw.images.length <= 128 && object(raw.sides) && object(raw.overrides), 'Estrutura do pacote inválida.');
-    const pkg = {format, version:1, id:id(raw.id), name:label(raw.name), images:[], sides:{front:[],back:[]}, groups:{front:[],back:[]}, overrides:{}};
+    const panels = raw.version === 1 ? bodySides : sides;
+    const pkg = {format, version:raw.version, id:id(raw.id), name:label(raw.name), images:[], sides:emptySides(panels), groups:emptySides(panels), overrides:{}};
+    if (raw.version === 2) pkg.reference = checkedReference(raw.reference);
     const imageIds = new Set(), layerIds = new Set(), check = [];
     let weight = 0;
     for (const im of raw.images) {
       checkAsset(im);
       requireValue(!imageIds.has(im.id), 'Imagem duplicada no pacote.');
-      weight += im.src.length;
+      weight += im.src.length + (typeof im.svg === 'string' ? im.svg.length : 0);
       requireValue(weight <= filesMax, 'O pacote supera o limite de 64 MB.');
       imageIds.add(im.id);
       const copy = {id:im.id, name:im.name.trim(), src:im.src, width:im.width, height:im.height};
+      if (raw.version === 2 && own(im,'svg')) {
+        requireValue(typeof im.svg === 'string' && im.svg.length <= imageMax, 'SVG incorporado inválido.');
+        const vector = safeSvg(new TextEncoder().encode(im.svg), {embeddedRaster:true});
+        copy.svg = await vector.text();
+      }
       pkg.images.push(copy);
       if (validImages.get(im) !== im.src) check.push(copy);
     }
-    for (const side of sides) {
+    for (const side of panels) {
       const elements = raw.sides[side];
       requireValue(Array.isArray(elements) && elements.length <= 256, 'Lista de elementos inválida.');
       for (const layer of elements) {
@@ -369,9 +486,9 @@
       }
     }
     if (own(raw, 'groups')) {
-      requireValue(object(raw.groups) && Object.keys(raw.groups).every(side => sides.includes(side)), 'Lista de grupos inválida.');
+      requireValue(object(raw.groups) && Object.keys(raw.groups).every(side => panels.includes(side)), 'Lista de grupos inválida.');
       const groupIds = new Set();
-      for (const side of sides) {
+      for (const side of panels) {
         if (!own(raw.groups, side)) continue;
         const groups = raw.groups[side], available = new Set(pkg.sides[side].map(layer => layer.id));
         requireValue(Array.isArray(groups) && groups.length <= Math.floor(available.size / 2), 'Lista de grupos inválida.');
@@ -390,7 +507,7 @@
     }
     for (const [key, values] of Object.entries(raw.overrides)) {
       const parts = key.split('/');
-      requireValue(parts.length === 3 && viewKey(...parts) === key && object(values), 'Ajuste de pose inválido.');
+      requireValue(parts.length === 3 && panels.includes(parts[1]) && viewKey(...parts) === key && object(values), 'Ajuste de pose inválido.');
       for (const [layerId, value] of Object.entries(values)) setPlacement(pkg, ...parts, layerId, coords(value, true));
     }
     // Decode one image at a time to keep the iPhone's working memory bounded.
@@ -492,5 +609,5 @@
     return {method:'download', filename:name};
   }
 
-  window.SBPackage = Object.freeze({create, importImage, safeSvg, addImage, getLayers, setPlacement, clearOverride, groupLayers, ungroupLayers, copyLayers, removeLayer, normalize, read, serialize, pickDirectory, save});
+  window.SBPackage = Object.freeze({create, referenceFor, panelFor, measureLayer, setReference, importImage, safeSvg, addImage, getLayers, setPlacement, clearOverride, groupLayers, ungroupLayers, copyLayers, removeLayer, normalize, read, serialize, pickDirectory, save});
 })();

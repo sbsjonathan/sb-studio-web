@@ -320,6 +320,9 @@
 
   function imprint(shirt, sprite, frame, ink) {
     const { w, h, center, top, radiusX, halfWidth, box, atlas } = frame;
+    // The historical ink mask isolates the body panel. A sleeve has its
+    // own registered surface, clipped by the photograph's actual cloth mask.
+    const inkMask = frame.sleeve ? shirt.mask : shirt.printMask;
     const atlasLeft = shirt.left + (frame.inkOffset?.x || 0), atlasTop = shirt.top + (frame.inkOffset?.y || 0);
     const { width: sampleW, height: sampleH, data: pixels } = sprite;
     const scaleX = sampleW / w, scaleY = sampleH / h;
@@ -347,7 +350,7 @@
       let i = y * stride + x0;
       let out = (y - y0) * patch.width * 4;
       for (let x = x0; x < x1; x++, i++, out += 4) {
-        if (!shirt.printMask[i]) continue;
+        if (!inkMask[i]) continue;
         const xL = Math.max(0, x - radius), xR = Math.min(stride - 1, x + radius);
         const yT = Math.max(0, y - radius), yB = Math.min(shirt.height - 1, y + radius);
         const slopeX = (light[y * stride + xR] - light[y * stride + xL]) / shirt.reference;
@@ -392,7 +395,7 @@
         output[out] = r * shade;
         output[out + 1] = g * shade;
         output[out + 2] = b * shade;
-        output[out + 3] = .97 * alpha * shirt.printMask[i];
+        output[out + 3] = .97 * alpha * inkMask[i];
       }
     }
     ctx.putImageData(patch, 0, 0);
@@ -431,11 +434,15 @@
       owner.active = revision;
     }
     const aspect = Number(options.projection?.aspect) > 0 ? Number(options.projection.aspect) : shirt.w / shirt.h;
-    const geometry = Object.freeze({ left: shirt.left, top: shirt.top, w: shirt.w, h: shirt.h, width: w, height: h, aspect });
-    const projection = options.projection ? window.GarmentProjection.create(options.projection, geometry) : null;
+    let physicalReference = null, physicalMap = null, mapKey = '';
+    const geometry = Object.freeze({ left: shirt.left, top: shirt.top, w: shirt.w, h: shirt.h, width: w, height: h,
+      get aspect() { return physicalReference ? physicalReference.widthCm / physicalReference.lengthCm : aspect; } });
+    const photoProjection = options.projection ? window.GarmentProjection.create(options.projection, geometry) : null;
+    let projection = photoProjection;
     const identity = (x, y) => ({ x, y });
-    const project = projection?.project || identity, unproject = projection?.unproject || identity;
-    const viewBounds = projection?.viewBounds || (box => box);
+    const project = (x,y) => projection ? projection.project(x,y) : identity(x,y);
+    const unproject = (x,y) => projection ? projection.unproject(x,y) : identity(x,y);
+    const viewBounds = box => projection ? projection.viewBounds(box) : box;
     const backgrounds = new Map();
     let polyester = null;
     const artwork = new Map();
@@ -445,6 +452,38 @@
     let sequence = 0;
     let pending = Promise.resolve();
     let state = { fabric: 'black', material: 'cotton', print: null, ink: 'original', scale: 1 };
+
+    function mapFor(face = options.side || 'front', model = options.model) {
+      const key = face + '/' + model;
+      if (!physicalMap || mapKey !== key) {
+        physicalMap = window.SBPhysicalProjection.create(shirt, geometry, photoProjection, options, model, face);
+        mapKey = key;
+      }
+      return physicalMap;
+    }
+    function setReference(reference, face, model) {
+      const next = reference ? mapFor(face,model).body : photoProjection;
+      if (next !== projection || reference !== physicalReference) {
+        backgrounds.clear();
+        overlays.clear();
+      }
+      physicalReference = reference || null;
+      projection = next;
+    }
+    function toPanel(layer, reference, face, model) {
+      // Catalogue art is still stored in historical photo coordinates. Lift its
+      // visible centre and apparent width onto the measured reference panel.
+      const body = mapFor(face,model).body;
+      const source = photoProjection?.project(layer.x,layer.y) || identity(layer.x,layer.y);
+      const center = body.unproject(source.x,source.y);
+      const w = layer.w, h = layer.h || w*aspect/aspectOf(layer);
+      const box = {x:layer.x-w/2,y:layer.y-h/2,w,h};
+      const shown = photoProjection?.viewBounds(box) || box;
+      const left = body.unproject(source.x-shown.w/2,source.y);
+      const right = body.unproject(source.x+shown.w/2,source.y);
+      return {...layer,x:center.x,y:center.y,w:Math.abs(right.x-left.x),h:undefined,
+        aspect:aspectOf(layer),panelAspect:reference.widthCm/reference.lengthCm};
+    }
 
     function artSource(src) {
       return src.startsWith('data:') ? src : window.PRINT_LOCAL_SOURCES?.[src] || window.PRINT_DATA?.[src] || src;
@@ -494,7 +533,7 @@
     function bounds(layer) {
       const minWidth = layer.imageId ? 0 : 1 / shirt.w;
       let width = Number.isFinite(layer.w) ? Math.max(minWidth, layer.w) : .25;
-      let height = Number.isFinite(layer.h) ? Math.max(1 / shirt.h, layer.h) : width * aspect / aspectOf(layer);
+      let height = Number.isFinite(layer.h) ? Math.max(1 / shirt.h, layer.h) : width * (layer.panelAspect || geometry.aspect) / aspectOf(layer);
       if (!layer.imageId) {
         const fit = Math.max(1, width, height);
         width /= fit;
@@ -505,20 +544,23 @@
       return { x: x - width / 2, y: y - height / 2, w: width, h: height };
     }
 
-    function projectedFrame(box) {
-      const view = viewBounds(box);
-      const width = Math.max(1, Math.round(shirt.h * aspect * box.w));
+    function projectedFrame(box, map = projection, samplingAspect = aspect) {
+      const view = map.viewBounds(box);
+      const width = Math.max(1, Math.round(shirt.h * samplingAspect * box.w));
       const height = Math.max(1, Math.round(shirt.h * box.h));
       return {
         w: width, h: height, center: shirt.left + (view.x + view.w / 2) * shirt.w,
         top: Math.floor(shirt.top + view.y * shirt.h), halfWidth: view.w * shirt.w / 2,
         viewHeight: Math.ceil(view.h * shirt.h) + 1, box,
-        atlas: projection.inkRaster ? projection.inkRaster() : projection.raster(), inkOffset:projection.inkOffset?.(box)
+        atlas: map.inkRaster ? map.inkRaster() : map.raster(), inkOffset:map.inkOffset?.(box)
       };
     }
 
     function layerFrame(layer) {
       const box = bounds(layer);
+      if (physicalReference && (layer.surface === 'leftSleeve' || layer.surface === 'rightSleeve')) {
+        return {...projectedFrame(box,physicalMap.sleeve(layer.surface),layer.panelAspect),sleeve:true};
+      }
       if (projection) return projectedFrame(box);
       const width = Math.max(1, Math.round(shirt.w * box.w));
       return { w: width, h: Math.max(1, Math.round(shirt.h * box.h)), center: shirt.left + (box.x + box.w / 2) * shirt.w, top: Math.round(shirt.top + box.y * shirt.h), radiusX: 0, halfWidth: width / 2 };
@@ -650,7 +692,7 @@
     }
 
     if (!options.deferFirstFrame) await set({});
-    return { set, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer,
+    return { set, setReference, toPanel, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer,
       designPoint:projection?.designPoint, photoWidth:projection?.widthAt };
   }
 

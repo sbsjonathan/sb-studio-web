@@ -4,16 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171819">
-  <title>CALIBRADOR STUDIO</title>
-  <meta name="application-name" content="CALIBRADOR STUDIO">
+  <title>Mockup SB</title>
+  <meta name="application-name" content="Mockup SB">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="CALIBRADOR STUDIO">
+  <meta name="apple-mobile-web-app-title" content="Mockup SB">
   <link rel="manifest" id="app-manifest">
   <link rel="apple-touch-icon" href="assets/sb-apple-touch.png">
   <link rel="icon" href="assets/sb-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="calibrador.css?v=salvar">
+  <link rel="stylesheet" href="garment-3d.css">
   <script defer src="media.js"></script>
   <script defer src="projection.js"></script>
+  <script defer src="physical-projection.js"></script>
   <script defer src="mockup.js?v=posicao"></script>
   <script defer src="views.js"></script>
   <script defer src="studio-package.js?v=posicao"></script>
@@ -23,6 +25,11 @@
   <script defer src="corel-uniformes.js"></script>
   <script defer src="assets/corel-uniformes/arquivos.js"></script>
   <script defer src="calibrador-transform.js"></script>
+  <script defer src="flat-editor.js"></script>
+  <script defer src="garment-3d.js"></script>
+  <script defer src="mockup-draft.js"></script>
+  <script defer src="package-library.js"></script>
+  <script defer src="production-kit.js"></script>
   <script defer src="calibrador.js?v=salvar"></script>
 </head>
 <body>
@@ -42,7 +49,7 @@
   </svg>
   <header class="top">
     <div class="shell top-inner">
-      <div class="brand"><a class="return" href="index.html" aria-label="Voltar ao SB STUDIO"><svg aria-hidden="true"><use href="#ico-back"/></svg>SB STUDIO</a><h1>CALIBRADOR <span>STUDIO</span></h1></div>
+      <div class="brand"><a class="return" href="index.html" aria-label="Voltar ao SB STUDIO"><svg aria-hidden="true"><use href="#ico-back"/></svg>SB STUDIO</a><h1>Mockup <span>SB</span></h1></div>
       <button id="save" class="primary" type="button" title="Baixar a edição em .sbestampa" aria-keyshortcuts="Control+S Meta+S"><svg aria-hidden="true"><use href="#ico-save"/></svg>Salvar edição</button>
     </div>
     <div class="shell save-notice" id="save-notice" role="status" aria-live="polite"></div>
@@ -52,18 +59,28 @@
     <input id="image-files" class="visually-hidden" type="file" accept=".cdr,application/vnd.corel-draw,image/png,image/jpeg,image/webp,image/svg+xml,.svg" multiple tabindex="-1">
     <div class="project-row"><label class="project-name">Nome do pacote<input id="package-name" type="text" maxlength="120" autocomplete="off" placeholder="Nome da estampa"></label><span class="file-status" id="file-status">Novo pacote</span><button type="button" id="new-package" class="new-package" aria-label="Criar novo pacote"><svg><use href="#ico-add"/></svg>Novo pacote</button><div class="file-actions"><button id="open" type="button"><svg><use href="#ico-open"/></svg>Abrir pacote</button><button id="save-folder" type="button" hidden>Salvar na pasta…</button></div></div>
     <div class="work">
-      <section class="scene" aria-label="Calibração visual">
-        <div class="scene-toolbar"><label>Modelo<select id="model"></select></label><label>Peça<select id="garment"><option value="short">Manga curta</option><option value="long">Manga longa</option><option value="jacket">Casaco</option></select></label></div>
+      <section class="scene" aria-label="Edição e visualização da peça">
+        <div class="scene-toolbar"><div class="display-selector"><span>Visualização</span><div class="segmented" id="display-mode" role="group" aria-label="Modo de visualização"><button type="button" data-display="flat" aria-pressed="true">2D</button><button type="button" data-display="orbit" aria-pressed="false">3D</button><button type="button" data-display="photo" aria-pressed="false">Foto</button></div></div><label>Peça<select id="garment"><option value="short">Manga curta</option><option value="long">Manga longa</option><option value="jacket">Casaco</option></select></label><label id="model-label" hidden>Modelo<select id="model"></select></label></div>
         <div class="stage" id="stage"><div class="plane" id="plane"><canvas id="preview" width="1536" height="1024" aria-label="Mapa de posicionamento na roupa"></canvas>
           <div class="guides" id="guides" tabindex="0" role="group" aria-label="Posicionamento. Use as setas para mover a seleção.">
             <div class="selected-box" id="selection" hidden><span id="move-handle" class="move-handle" aria-hidden="true" title="Mover seleção"><svg><use href="#ico-move"/></svg></span><span class="size-handle" id="handle" title="Redimensionar seleção" aria-hidden="true"></span></div>
           </div></div><span class="load" id="load" role="status">Carregando modelo…</span></div>
-        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Face da roupa"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
+        <div id="orbit-stage" hidden></div>
+        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Área de aplicação"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button><button type="button" data-side="leftSleeve" aria-pressed="false">Manga esquerda</button><button type="button" data-side="rightSleeve" aria-pressed="false">Manga direita</button></div>
           <div class="view-tools"><button type="button" id="grid" class="zoom" aria-pressed="false" title="Grade em intervalos de 10%"><svg aria-hidden="true"><use href="#ico-grid"/></svg>Grade</button><button type="button" id="zoom" class="zoom" aria-label="Ampliar prévia para 2 vezes" title="Ampliar prévia para 2 vezes"><svg><use href="#ico-zoom"/></svg><span>1×</span></button></div>
           <div class="history-tools"><button type="button" id="undo" class="icon-button" aria-label="Desfazer" title="Desfazer" disabled><svg aria-hidden="true"><use href="#ico-undo"/></svg></button><button type="button" id="redo" class="icon-button" aria-label="Refazer" title="Refazer" disabled><svg aria-hidden="true"><use href="#ico-redo"/></svg></button></div></div>
         <p class="hint" id="view-note">Selecione uma arte na peça para posicioná-la.</p>
       </section>
       <aside class="panel" aria-label="Camadas e posição">
+        <details class="reference" id="reference"><summary>Medidas da peça M <strong id="reference-size"></strong></summary>
+          <p id="reference-status"></p><a id="reference-source" href="https://loja.printare.com.br/index.php/tabela-de-medidas/" target="_blank" rel="noopener noreferrer">Tabela da camiseta M usada como referência</a>
+          <form id="reference-form"><div class="coordinates metric-fields">
+            <label>Largura entre axilas<span><input required id="ref-width" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
+            <label>Ombro até a barra<span><input required id="ref-length" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
+            <label>Largura do painel da manga<span><input required id="ref-sleeve-width" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
+            <label>Ombro até o punho<span><input required id="ref-sleeve-length" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
+          </div><button id="apply-reference" type="submit">Aplicar medidas da minha peça</button></form>
+        </details>
         <section class="layers"><div class="section-heading"><h2><svg><use href="#ico-layers"/></svg>Camadas <span id="count">0</span></h2><button id="import" type="button" class="small"><svg><use href="#ico-add"/></svg>Adicionar arte</button></div>
           <button type="button" class="uniformes-open" id="uniformes-open" aria-haspopup="dialog"><span class="uniformes-sample" aria-hidden="true"><img src="assets/corel-uniformes/05.png" alt=""><img src="assets/corel-uniformes/02.png" alt=""></span><span><strong>Pasta UNIFORMES</strong><small id="uniformes-count">Arquivos do CorelDRAW</small></span><span class="uniformes-chevron" aria-hidden="true">›</span></button>
           <div class="selection-tools" id="selection-tools" role="group" aria-label="Seleção de elementos" hidden><button type="button" id="multi" aria-pressed="false">Selecionar vários</button><button type="button" id="select-all">Todos</button><button type="button" id="clear-selection">Limpar</button></div>
@@ -77,15 +94,25 @@
         <section class="position" id="position" hidden><h2>Posicionamento</h2>
           <div class="segmented scope" id="scope" role="group" aria-label="Escopo da edição"><button type="button" data-scope="base" aria-pressed="true">Base da face</button><button type="button" data-scope="override" aria-pressed="false">Ajuste desta pose</button></div>
           <p class="context" id="context"></p>
-          <div class="coordinates"><label>Centro X<span><input id="x" type="number" inputmode="decimal" step="0.1" min="0" max="100">%</span></label><label>Centro Y<span><input id="y" type="number" inputmode="decimal" step="0.1" min="0" max="100">%</span></label><label>Largura<span><input id="w" type="number" inputmode="decimal" step="0.1" min="0.1" max="200">%</span></label></div>
-          <div class="fine"><span>Ajuste fino</span><div id="nudge" role="group" aria-label="Mover 0,5 ponto percentual"><button type="button" data-move="left" aria-label="Mover à esquerda">←</button><button type="button" data-move="up" aria-label="Mover para cima">↑</button><button type="button" data-move="down" aria-label="Mover para baixo">↓</button><button type="button" data-move="right" aria-label="Mover à direita">→</button></div></div>
+          <div class="coordinates metric-fields">
+            <label><b id="xlabel">Desvio do eixo central</b><span><input id="x" type="number" inputmode="decimal" step="any"><small class="pos-unit">cm</small></span></label>
+            <label><b id="ylabel">Ombro ao centro da arte</b><span><input id="y" type="number" inputmode="decimal" step="any"><small class="pos-unit">cm</small></span></label>
+            <label>Largura<span><input id="w" type="number" inputmode="decimal" step="any"><small class="pos-unit">cm</small></span></label>
+            <label>Altura<span><input id="h" type="number" inputmode="decimal" step="any"><small class="pos-unit">cm</small></span></label>
+          </div>
+          <p class="edge-distances" id="edge-distances"></p>
+          <p class="metric-hint" id="measure-note"></p>
+          <div class="fine"><span id="nudge-label">Ajuste fino</span><div id="nudge" role="group" aria-label="Mover a seleção"><button type="button" data-move="left" aria-label="Mover à esquerda">←</button><button type="button" data-move="up" aria-label="Mover para cima">↑</button><button type="button" data-move="down" aria-label="Mover para baixo">↓</button><button type="button" data-move="right" aria-label="Mover à direita">→</button></div></div>
+          <button type="button" id="align-center">Centralizar na largura</button>
           <div class="base-details" id="base-details" hidden><span id="base-values"></span><button type="button" id="reset-override">Usar base nesta pose</button></div>
         </section>
       </aside>
     </div>
+    <div class="delivery"><button type="button" id="open-studio">Ver no SB STUDIO</button><button type="button" id="production-kit">Kit da estampadora</button></div>
     <p id="feedback" role="status" aria-live="polite"></p>
   </main>
   <dialog id="replace"><h2>Substituir o pacote em edição?</h2><p>Há alterações que ainda não foram salvas.</p><form method="dialog"><button value="cancel">Continuar editando</button><button class="primary" id="replace-action" value="replace">Abrir outro pacote</button></form></dialog>
+  <dialog id="convert"><h2>Usar medidas da peça M?</h2><p>Este pacote foi criado em porcentagens. O Mockup SB usará a referência de 52 × 72 cm para calcular as medidas iniciais. Confira a posição de cada arte sobre a peça.</p><form method="dialog"><button value="cancel">Continuar na foto</button><button class="primary" value="convert">Usar a referência M</button></form></dialog>
   <dialog id="uniformes-dialog" aria-labelledby="uniformes-title"><h2 id="uniformes-title">Pasta UNIFORMES</h2><p>Escolha a arte para posicionar na peça.</p><div id="uniformes-grid"></div><form method="dialog"><button value="cancel">Fechar</button></form></dialog>
   <dialog id="corel-dialog" aria-labelledby="corel-title">
     <h2 id="corel-title">Importar do CorelDRAW</h2>
