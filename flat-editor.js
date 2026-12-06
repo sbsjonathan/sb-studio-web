@@ -10,11 +10,13 @@
     const pattern=window.SBFlatPatterns.get(garment,side);
     const panelW=pattern.right-pattern.left, panelH=pattern.hem-pattern.shoulder;
     const sx=panel.widthCm/panelW, sy=panel.lengthCm/panelH;
-    const scale=Math.min((W-(compact?145:180))/(887*sx),(H-126)/(887*sy));
-    const dx=sx*scale,dy=sy*scale,ox=(W-887*dx)/2+10,oy=(H-887*dy)/2-12;
+    const boundsOfPiece=pattern.bounds;
+    const boardHeight=boundsOfPiece.bottom-boundsOfPiece.top;
+    const scale=Math.min((W-(compact?152:200))/(2*boundsOfPiece.halfWidth*sx),(H-150)/(boardHeight*sy));
+    const dx=sx*scale,dy=sy*scale,ox=W/2+10,oy=(H-boardHeight*dy)/2-13-boundsOfPiece.top*dy;
     const left=ox+pattern.left*dx,top=oy+pattern.shoulder*dy,w=panelW*dx,h=panelH*dy;
     const geometry={width:W,height:H,left,top,w,h,aspect:w/h};
-    const clip='flat-face-'+(++instance),rib=clip+'-rib';
+    const clip='flat-face-'+(++instance);
     const transform='translate('+ox+' '+oy+') scale('+dx+' '+dy+')';
     const cache=new Map(),masks=new WeakMap();
     let current=[],request=0;
@@ -33,7 +35,7 @@
     svg.setAttribute('viewBox','0 0 '+W+' '+H);
     svg.setAttribute('class','flat-drawing');
     svg.setAttribute('role','img');
-    const xDim=Math.max(45,ox-9),yDim=top+h+22;
+    const xDim=Math.max(45,ox-boundsOfPiece.halfWidth*dx-39),yDim=Math.max(top+h,oy+boundsOfPiece.bottom*dy)+23;
     const gridLines=[];
     for(let n=5;n<panel.widthCm/2;n+=5) {
       const d=n*scale;
@@ -42,13 +44,10 @@
     for(let n=5;n<panel.lengthCm;n+=5)gridLines.push('M'+left+' '+(top+n*scale)+'h'+w);
     svg.innerHTML=`<defs>
       <clipPath id="${clip}"><path transform="${transform}" d="${pattern.printable}"/></clipPath>
-      <clipPath id="${clip}-outline"><path d="${pattern.outline}"/></clipPath>
-      <pattern id="${rib}" width="4.5" height="5" patternUnits="userSpaceOnUse">
-        <rect width="4.5" height="5" fill="#919e99"/><path d="M1 0v5" stroke="#a3afa9" stroke-width=".8"/>
-      </pattern></defs>
-      <rect width="${W}" height="${H}" fill="#f4f2ec"/>
-      <g class="flat-piece" transform="${transform}" style="--rib:url(#${rib})">
-        <path d="${pattern.outline}" fill="#a3b0a9"/><g clip-path="url(#${clip}-outline)">${pattern.art}</g>
+      <clipPath id="${clip}-outline"><path d="${pattern.outline}"/></clipPath></defs>
+      <rect width="${W}" height="${H}" fill="#f7f7f3"/>
+      <g class="flat-piece" transform="${transform}">
+        <path d="${pattern.outline}" class="flat-shell"/><g clip-path="url(#${clip}-outline)">${pattern.art}</g>
       </g>
       <g clip-path="url(#${clip})">
         <g data-grid><path d="${gridLines.join(' ')}" class="flat-grid"/>

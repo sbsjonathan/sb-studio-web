@@ -4,6 +4,7 @@
   const catalog = [...window.PRINT_CATALOG];
   const fabrics = [
     { id: 'black', name: 'Preto', color: '#202123' },
+    { id: 'white', name: 'Branca', color: '#f2f1ee' },
     { id: 'blue', name: 'Azul', color: '#364f9b' },
     { id: 'red', name: 'Vermelho', color: '#b43c41' }
   ];

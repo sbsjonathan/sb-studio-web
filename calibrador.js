@@ -949,8 +949,10 @@
         if(dirty) feedback('Rascunho recuperado neste navegador.');
       }
     } catch(error){feedback('O rascunho local está indisponível. Você pode abrir uma edição salva.',true);}
+    const query = new URLSearchParams(location.search);
+    if (query.get('vista') === '3d' && physical() && window.SBGarment3D?.supports?.(garment)) mode = 'orbit';
     bind();bindUniformes();ready=true;setBusy(false);await loadView();
-    if(new URLSearchParams(location.search).get('pasta')==='uniformes') $('uniformes-dialog').showModal();
+    if(query.get('pasta')==='uniformes') $('uniformes-dialog').showModal();
   }
   start();
   if (['https:', 'http:'].includes(location.protocol)) {

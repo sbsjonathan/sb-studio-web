@@ -7,13 +7,17 @@
   const labels = {front:'Frente', back:'Costas'};
   const angles = {front:0, back:Math.PI, leftSleeve:Math.PI / 2, rightSleeve:-Math.PI / 2};
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-  const colors = {black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
+  const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
   const models = {
-    short: {source:'crew-neck.js', detail:'cotton-weave.webp', factory:'makeSBReferenceMesh'},
-    long: {source:'long-sleeve.js', detail:'long-weave.webp', factory:'makeSBLongMesh'},
-    jacket: {source:'hoodie.js', factory:'makeSBHoodieMesh'}
+    short: {source:'photo-tee.js',detail:'photo-tee-light.webp',factory:'makeSBPhotoTeeMesh',registered:true,openPanels:true,photoLight:true},
+    long: {source:'studio-long.js',detail:'studio-long-light.webp',relief:'studio-long-normal.webp',
+      factory:'makeSBStudioLong',registered:true,openPanels:true,normalY:1,
+      credit:{author:'Dickies Long Sleeve Shirt by Kodie Russell',source:'https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e'}},
+    jacket: {source:'hoodie.js', factory:'makeSBHoodieMesh',
+      credit:{author:'Hoodie by Virtual Pandora',source:'https://sketchfab.com/3d-models/hoodie-97611a53e3b846f69e0655b210f72b2f'}}
   };
   const geometries = new Map();
+  const vertexStride=16;
   const smooth = (a,b,value) => {
     const t=clamp((value-a)/(b-a),0,1);
     return t*t*(3-2*t);
@@ -54,39 +58,48 @@
   // wrapped coordinates only towards the side seams.
   function printU(x,back,wrapped,hoodie) {
     const length=hoodie?1.326:1.93;
-    const frontal=.5+(back?-x:x)*(hoodie?1.025:1.075)/(length*52/72);
+    const frontal=.5+(back?-x:x)/(length*52/72);
     const wrap=hoodie?smooth(.19,.39,Math.abs(x)):smooth(.29,.535,Math.abs(x));
     return frontal+(wrapped-frontal)*wrap;
   }
-  function clothPoint(x,y,z,type) {
-    const hood=type==='jacket', short=type==='short';
-    const shoulder=hood?.39:.956, length=hood?1.33:1.93;
-    const t=(shoulder-y)/length, lower=smooth(.18,.96,t);
-    const a=Math.abs(x), arm=smooth(hood?.33:.49,hood?.48:.69,a);
-    const relax=smooth(-.10,.40,t);
-    const strength=hood?.36:1;
-    const spine=hood?-.023:short?-.022-.12*clamp((y+.65)/1.55,0,1):.01-.12*clamp((y+.15)/1.05,0,1);
-    const depth=z-spine, normalSide=clamp(depth/(hood?.19:.23),-1,1);
-    // The shoulders support the cloth; the lower panels hang more freely.
-    // Let the volume fall away below the bust instead of filling out the hem.
-    const spread=1+strength*(.075+.042*lower)*relax*(1-.80*arm);
-    const thin=1-strength*(.15+.30*lower)*relax*(1-.72*arm);
-    const width=hood?.40:.55, across=x/width;
-    const drape=lower*normalSide*(1-.85*arm)*strength;
-    const waves=.033*Math.sin(7.4*across+1.2*t+.48*Math.sin(2.3*t))+
-      .018*Math.sin(13.2*across-1.7*t+.65*Math.cos(across*2.7+t));
-    // A soft diagonal crease starts at the underarm and loses tension
-    // towards the centre; different heights break the mirror symmetry.
-    const creaseY=(short?.25:.12)-.86*(.52-a)+(x<0?-.07:.05);
-    const dy=(y-creaseY)/.080;
-    const underarm=.032*Math.exp(-dy*dy)*smooth(.18,.42,a)*(1-arm)*strength*normalSide;
-    const cuff=arm*relax, drop=short?.125:hood?.025:.040;
-    const hem=smooth(.68,1,t)*(.017*Math.sin(7*across+.8)+.010*Math.sin(3.4*across-.7))*strength;
-    return [x*spread-Math.sign(x)*cuff*(short?.085:hood?.010:.105)+.012*lower*strength,
-      y-drop*cuff+hem,
-      spine+depth*thin+drape*waves+underarm];
+  const bell = value => Math.exp(-value*value);
+  // Work in fractions of shoulder-to-hem length so all three cuts hang from
+  // the same underlying form. The top is supported by the rib cage and
+  // shoulder blades; the waist and hip only touch the hanging lower panel.
+  function fleecePoint(x,y,z) {
+    const shoulder=.39,length=1.326,width=.39;
+    const t=(shoulder-y)/length, across=Math.abs(x)/width;
+    const sleeve=smooth(.89,1.27,across), body=1-sleeve;
+    const depth=z+.023, direction=clamp(depth/(width*.53),-1,1);
+    const chest=bell((t-.285)/.215), waist=bell((t-.67)/.235);
+    const shoulderCap=bell((t-.155)/.125)*bell((across-.91)/.35);
+    const chestRise=chest*bell((across-.40)/.53);
+    const scapula=bell((t-.24)/.17)*bell((across-.47)/.38);
+    const support=smooth(-.065,.085,t);
+    const fit=.74,scale=width*fit;
+    const lower=smooth(.40,.90,t);
+    const girth=1+fit*support*body*(.095+.075*chest+.017*waist-.012*lower);
+    const armDrop=sleeve*smooth(.015,.37,t);
+    const px=x*girth+Math.sign(x)*armDrop*.005;
+    const py=y+scale*.028*shoulderCap;
+    // Above the waist the front and back follow different landmarks. The
+    // straight fabric below bridges the belly and hip, softly hollowing
+    // between the shoulder blades on the back.
+    const profile=direction>0 ? .115*chestRise+.033*bell((t-.63)/.20) : .11*scapula;
+    const sideDepth=1+fit*(.018*chest-.175*lower-.020*waist);
+    const shape=body*(direction*scale*support*profile+depth*(sideDepth-1));
+    // One hanging flute either side of the abdomen and the diagonal pull
+    // from each armhole. Leave the lower edge free of repeated scallops.
+    const side=x<0?-1:1;
+    const flute=bell((across-(.65+.08*t+.024*side))/.104)-
+      .80*bell((across-(.49+.12*t+.018*side))/.115);
+    const crease=bell((t-(.35+.32*(.86-across)+.016*side))/.032)-
+      .48*bell((t-(.405+.30*(.86-across)+.016*side))/.045);
+    const folds=direction*body*scale*(.057*flute*smooth(.32,.81,t)+
+      .028*crease*bell((across-.77)/.25))*.62;
+    return [px,py, z+shape+folds];
   }
-  function relaxedMesh(mesh,type) {
+  function relaxedFleece(mesh) {
     const p=mesh.positions,n=mesh.normals,ix=mesh.indices;
     const pos=new Float32Array(p.length), regular=new Float32Array(p.length);
     const edges=new Float32Array(n.length), weights=new Float32Array(n.length/3);
@@ -100,13 +113,13 @@
       weights[a]+=w;weights[b]+=w;
     }
     for(let i=0;i<p.length;i+=3) {
-      const x=p[i],y=p[i+1],z=p[i+2], c=clothPoint(x,y,z,type), h=.001;
+      const x=p[i],y=p[i+1],z=p[i+2], c=fleecePoint(x,y,z), h=.001;
       pos.set(c,i);
       // Cofactors of the deformation gradient carry the shading normal with
       // the same bend as the surface and preserve the original seam detail.
-      const dx=clothPoint(x+h,y,z,type),dy=clothPoint(x,y+h,z,type),dz=clothPoint(x,y,z+h,type);
+      const dx=fleecePoint(x+h,y,z),dy=fleecePoint(x,y+h,z),dz=fleecePoint(x,y,z+h);
       for(let k=0;k<3;k++){dx[k]-=c[k];dy[k]-=c[k];dz[k]-=c[k];}
-      const sum=weights[i/3], factor=sum?(type==='jacket'?.66:.46):0;
+      const sum=weights[i/3], factor=sum?.66:0;
       const nx=(1-factor)*n[i]+factor*edges[i]/(sum||1);
       const ny=(1-factor)*n[i+1]+factor*edges[i+1]/(sum||1);
       const nz=(1-factor)*n[i+2]+factor*edges[i+2]/(sum||1);
@@ -128,55 +141,72 @@
     const angle = Math.atan2(-side*(z+.125)/.19, radius/.177);
     return [.5+angle/Math.PI, .5-(-dx*.385+dy*.923)/.575];
   }
-  function longSleeveUV(x,y,z,left) {
-    const side=left?1:-1;
-    // Follow the actual sleeve's centre line from the shoulder seam to the cuff.
-    const along=clamp((.78-y)/1.75,0,1), radius=.19-.072*along;
-    const axisX=.675-.23*y, axisZ=-.105+.20*clamp(-y,0,1);
-    const angle=Math.atan2(-side*(z-axisZ)/radius,(side*x-axisX)/(radius*.94));
-    return [.5+angle/Math.PI,(.78-y)/1.75];
+  // Imported patterns keep their authored drape, normals, face assignments and
+  // UV islands. Photography and scanned material detail use one atlas, and
+  // physical artwork uses an independently calibrated atlas.
+  function registeredMesh(mesh,withRelief) {
+    const {positions,normals,uvs,ambient,indices,groups,panelUVs}=mesh;
+    const vertices=new Float32Array(indices.length*vertexStride);
+    for(let i=0;i<indices.length;i++) {
+      const index=indices[i],p=3*index,q=2*index,offset=i*vertexStride;
+      const x=positions[p],y=positions[p+1],z=positions[p+2];
+      const piece=groups[index],region=piece<4?piece:piece>=5?-piece:-1;
+      let u,v;
+      if(panelUVs) {u=panelUVs[q];v=panelUVs[q+1];}
+      else if(piece===0 || piece===1) {
+        const wrapped=bodyUV(x,y,z,piece===1);
+        u=printU(x,piece===1,wrapped[0],false);v=(.956-y)/1.93;
+      } else if(piece===2 || piece===3) [u,v]=sleeveUV(x,y,z,piece===2);
+      else {u=0;v=0;}
+      vertices.set([x,y,z,normals[p],normals[p+1],normals[p+2],ambient?ambient[index]/255:1,
+        uvs[q],uvs[q+1],u,v,region],offset);
+    }
+    return withRelief?withTangents(vertices):vertices;
+  }
+  // Tangents keep the measured fabric relief in its pattern's weave direction
+  // at every angle, including mirrored UV islands and overlapping seam pieces.
+  function withTangents(vertices) {
+    const s=vertexStride;
+    for(let a=0;a<vertices.length;a+=3*s) {
+      const b=a+s,c=b+s;
+      const ab=[0,1,2].map(i=>vertices[b+i]-vertices[a+i]);
+      const ac=[0,1,2].map(i=>vertices[c+i]-vertices[a+i]);
+      const du=vertices[b+7]-vertices[a+7],dv=vertices[b+8]-vertices[a+8];
+      const eu=vertices[c+7]-vertices[a+7],ev=vertices[c+8]-vertices[a+8];
+      const det=du*ev-eu*dv,sign=det<0?-1:1;
+      const tangent=[0,1,2].map(k=>(ab[k]*ev-ac[k]*dv)*sign);
+      const length=Math.hypot(...tangent);
+      if(length>1e-9) for(let k=0;k<3;k++) tangent[k]/=length;
+      else {tangent[0]=1;tangent[1]=0;tangent[2]=0;}
+      // A flipped UV axis and the inward normal on an interior panel both
+      // change the sign of the bitangent.
+      const cross=[ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0]];
+      const outward=cross.reduce((sum,v,k)=>sum+v*vertices[a+3+k],0)>=0?1:-1;
+      for(const o of [a,b,c]) vertices.set([...tangent,sign*outward],o+12);
+    }
+    return vertices;
   }
   function prepareMesh(mesh,type) {
+    if(models[type].registered || mesh.registered || mesh.panelUVs) return registeredMesh(mesh,Boolean(models[type].relief));
     const {positions, normals, uvs, ambient, indices} = mesh;
-    const {pos,regular}=relaxedMesh(mesh,type);
-    const stride = 12;
-    const vertices = new Float32Array(indices.length*stride);
-    for (let t=0; t<indices.length; t+=3) {
-      let x=0, y=0, z=0, nx=0, ny=0, nz=0;
-      for (let j=0; j<3; j++) {
-        const p=3*indices[t+j];
-        x+=positions[p]/3; y+=positions[p+1]/3; z+=positions[p+2]/3;
-        nx+=normals[p]/3; ny+=normals[p+1]/3; nz+=normals[p+2]/3;
-      }
-      const long=type==='long';
-      const centerDepth = h => long ? .01-.12*clamp((h+.15)/1.05,0,1) : -.022-.12*clamp((h+.65)/1.55,0,1);
-      const depth = z-centerDepth(y);
-      const sleeve = long ? Math.abs(x)>.50+.073*clamp((.25-y)/.9,0,1)+.035*clamp(y/.55,0,1) :
-        y>.022 && Math.abs(x)>.541+.084*clamp((y-.10)/.65,0,1);
-      const back = depth<0, left=x>=0;
-      let region = sleeve ? (left?2:3) : (back?1:0);
-      if (sleeve) {
-        if ((left?nx:-nx)*.923+ny*(long?.215:.385) < -.05 || ny<-.72) region=-1;
-      } else if (x*nx + depth*nz<.025 || (y>.79 && Math.abs(x)<.26 && ny>.36)) region=-1;
-      const clo=type==='jacket';
-      if (clo) {
-        // The production pattern has separate pieces for the hood, cords, ribbing,
-        // front pocket and each sleeve. Only outward printable panels sample art.
-        const piece=mesh.groups[indices[t]];
-        region = piece<=3 ? piece : piece===8 ? (z<-.023?1:0) :
-          piece===5 ? -2 : piece===6 ? -4 : piece===7 ? -3 : -1;
-        if (piece===2 || piece===3) {
-          const us=[0,1,2].map(j=>uvs[2*indices[t+j]]);
-          if(Math.max(...us)-Math.min(...us)>1) region=-1; // inside seam of circular sleeve
-        }
+    const {pos,regular}=relaxedFleece(mesh);
+    const vertices=new Float32Array(indices.length*vertexStride);
+    for (let t=0;t<indices.length;t+=3) {
+      const first=indices[t],second=indices[t+1],third=indices[t+2];
+      // The fleece pattern has separate pieces for the hood, drawcords, ribs
+      // and pocket. Leave the accessories and the inside sleeve seam unprinted.
+      const piece=mesh.groups[first];
+      const depth=(positions[3*first+2]+positions[3*second+2]+positions[3*third+2])/3;
+      let region=piece<=3?piece:piece===8?(depth<-.023?1:0):piece===5?-2:piece===6?-4:piece===7?-3:-1;
+      if (piece===2 || piece===3) {
+        const u=uvs[2*first],v=uvs[2*second],w=uvs[2*third];
+        if(Math.max(u,v,w)-Math.min(u,v,w)>1) region=-1;
       }
       for (let j=0; j<3; j++) {
-        const index=indices[t+j], p=index*3, q=index*2, out=(t+j)*stride;
-        const px=positions[p], py=positions[p+1], pz=positions[p+2];
-        const uv=clo ? [uvs[q],uvs[q+1]] : sleeve ? (long?longSleeveUV:sleeveUV)(px,py,pz,left) : bodyUV(px,py,pz-centerDepth(py),back);
-        if(region===0 || region===1) uv[0]=printU(px,region===1,uv[0],clo);
+        const index=indices[t+j],p=index*3,q=index*2,out=(t+j)*vertexStride;
+        const u=region===0 || region===1?printU(pos[p],region===1,uvs[q],true):uvs[q];
         vertices.set([pos[p],pos[p+1],pos[p+2], regular[p],regular[p+1],regular[p+2], ambient[index]/255,
-          uvs[q],uvs[q+1], uv[0],uv[1],region],out);
+          uvs[q],uvs[q+1],u,uvs[q+1],region],out);
       }
     }
     return vertices;
@@ -184,37 +214,68 @@
 
   const vert = `
     attribute vec3 aPos,aNormal,aPanel;
+    attribute vec4 aTangent;
     attribute float aAmbient;
     attribute vec2 aUV;
     uniform vec3 uRight,uUp,uEye;
     uniform vec2 uScale,uPan;
-    uniform float uBodyWidth,uSway;
+    uniform float uBodyWidth,uSway,uPass;
     varying vec3 vPos,vNormal,vPanel;
     varying float vAmbient;
     varying vec2 vUV;
+    varying vec4 vTangent;
     void main() {
+      if(uPass>1.5) {vUV=.5*aPos.xy+.5;gl_Position=vec4(aPos.xy,0.,1.);return;}
       vec3 size=vec3(uBodyWidth,1.,uBodyWidth)/max(1.,uBodyWidth);
-      vPos=aPos*size; vNormal=aNormal/size;
+      vPos=aPos*size; vNormal=aNormal/size;vTangent=vec4(aTangent.xyz*size,aTangent.w);
       float freeHem=clamp((.75-aPos.y)/1.75,0.,1.);
       vPos.x+=uSway*freeHem*freeHem;
       vNormal.y+=vNormal.x*(2.*uSway/1.75)*freeHem/size.y;
       vAmbient=aAmbient;vUV=aUV;vPanel=aPanel;
-      float depth=5.6-dot(vPos,uEye);
-      gl_Position=vec4(vec2(dot(vPos,uRight),dot(vPos,uUp))*uScale*5.6+uPan*depth,depth*.8-4.8,depth);
+      vec3 point=vPos;
+      if(uPass>.5) {
+        // A studio key to the upper left casts the garment's own silhouette
+        // onto the floor. The turntable, scale and pan move both together.
+        vec3 forward=vec3(-uRight.z,0.,uRight.x);
+        float h=max(0.,point.y+1.055*size.y);
+        point+=h*(.345*uRight-1.42*forward-vec3(0.,1.,0.));
+      }
+      float depth=5.6-dot(point,uEye);
+      gl_Position=vec4(vec2(dot(point,uRight),dot(point,uUp))*uScale*5.6+uPan*depth,depth*.8-4.8,depth);
     }`;
   const frag = `
     precision highp float;
     varying vec3 vPos,vNormal,vPanel;
     varying float vAmbient;
     varying vec2 vUV;
+    varying vec4 vTangent;
     uniform vec3 uRight,uUp,uEye,uColor;
-    uniform float uPoly,uBorder;
-    uniform sampler2D uArt,uWeave,uKnit;
+    uniform float uPoly,uBorder,uPass,uMapContrast,uOpenPanels,uNormalY,uPhotoLight;
+    uniform vec2 uBlur;
+    uniform sampler2D uArt,uWeave,uKnit,uRelief,uShadow;
     float ridge(float distance) { return exp(-distance*distance); }
     void main() {
+      if(uPass>2.5) {
+        gl_FragColor=vec4(0.,0.,0.,texture2D(uShadow,vUV).a*.205*smoothstep(-.07,.15,uEye.y));return;
+      }
+      if(uPass>1.5) {
+        float mask=.227027*texture2D(uShadow,vUV).a;
+        mask+=.316216*(texture2D(uShadow,vUV+1.384615*uBlur).a+texture2D(uShadow,vUV-1.384615*uBlur).a);
+        mask+=.070270*(texture2D(uShadow,vUV+3.230769*uBlur).a+texture2D(uShadow,vUV-3.230769*uBlur).a);
+        gl_FragColor=vec4(0.,0.,0.,mask);return;
+      }
+      if(uPass>.5) {gl_FragColor=vec4(1.);return;}
       vec3 N=normalize(vNormal), V=normalize(5.6*uEye-vPos);
-      vec3 key=normalize(-.63*uRight+.78*uUp+.85*uEye);
-      vec3 fill=normalize(.74*uRight+.29*uUp-.36*uEye);
+      bool inside=uOpenPanels>.5 && !gl_FrontFacing;
+      if(inside) N=-N;
+      if(uNormalY!=0.) {
+        vec3 relief=texture2D(uRelief,vUV).xyz*2.-1.;
+        vec3 T=vTangent.xyz-N*dot(N,vTangent.xyz);
+        T/=max(.0001,length(T));
+        N=normalize(N*relief.z+T*relief.x+cross(N,T)*vTangent.w*relief.y*uNormalY);
+      }
+      vec3 key=normalize(-.78*uRight+1.02*uUp+.88*uEye);
+      vec3 fill=normalize(.85*uRight+.25*uUp+.15*uEye);
       float k=max(dot(N,key),0.), f=max(dot(N,fill),0.), sky=clamp(N.y*.5+.5,0.,1.);
       float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
       vec3 weights=pow(abs(N),vec3(4.)); weights/=max(.0001,weights.x+weights.y+weights.z);
@@ -222,13 +283,19 @@
       float seams=texture2D(uWeave,vUV).r-.5;
       // A broad source keeps knit folds diffuse; only polyester picks up a
       // small coloured sheen. Cotton has a soft grazing fibre response.
-      float diffuse=clamp((dot(N,key)+.21)/1.21,0.,1.);
-      float lighting=(.39+.65*diffuse+.16*f+.15*sky)*(.09+.91*vAmbient);
-      float spec=pow(max(dot(N,normalize(key+V)),0.),mix(12.,24.,uPoly));
+      float diffuse=clamp((dot(N,key)+.16)/1.16,0.,1.);
       float colorLight=max(uColor.r,max(uColor.g,uColor.b));
-      vec3 fabric=uColor*lighting*(1.+.32*seams)*(1.+mix(.17,.06,uPoly)*grain);
-      fabric+=mix((vec3(.015)+uColor*.11),uColor*.12+.007,uPoly)*rim*(.25+.75*sky);
-      fabric+=mix(vec3(.005),uColor*.15+vec3(.014*colorLight),uPoly)*spec*vAmbient;
+      float bounce=.11*colorLight*colorLight*(1.-diffuse);
+      float lighting=(.465+.475*diffuse+.145*f+.085*sky+bounce)*(.42+.58*vAmbient);
+      float lobe=max(dot(N,normalize(key+V)),0.);
+      float spec=pow(lobe,mix(6.,21.,uPoly));
+      // Work with linear reflected light. An area key, fill and soft grazing
+      // fibre lobe preserve the modelling of both white jersey and black dye.
+      vec3 albedo=pow(uColor,vec3(2.2));
+      vec3 light=albedo*lighting*lighting*clamp(1.+uMapContrast*seams,.18,1.8);
+      light+=mix(.0019,.0008,uPoly)*(spec+.72*rim*sky)*vAmbient;
+      light+=albedo*mix(.025,.14,uPoly)*spec*vAmbient;
+      vec3 fabric=pow(max(light,vec3(0.)),vec3(1./2.2))*(1.+mix(.13,.05,uPoly)*grain);
       if(vPanel.z>=0. && vPanel.z<3.5 && vPanel.y>.92 && vPanel.y<=1.) {
         float hem=vPanel.z<1.5?.959:.942;
         float rolled=ridge((vPanel.y-hem)/.0048);
@@ -236,11 +303,29 @@
         float stitch=.5+.5*cos(vPanel.x*(vPanel.z<1.5?540.:210.));
         fabric*=1.-.085*rolled+.07*thread*(.38+.62*stitch);
       }
-      if(vPanel.z < -3.5) fabric*=.87;
+      // The photographic atlas already records the light rolling over the
+      // jersey. Reapply a restrained directional fill as the piece turns.
+      if(uPhotoLight>.5) {
+        float reflectance=1.+.82*(texture2D(uWeave,vUV).r-.515);
+        float form=.922+.09*diffuse+.018*f;
+        fabric=uColor*reflectance*form*(.98+.02*vAmbient)*(1.+.035*grain);
+        float peak=max(fabric.r,max(fabric.g,fabric.b));
+        fabric/=1.+.70*max(0.,peak-.88);
+        fabric+=uPoly*(uColor*.085+.002)*spec*vAmbient;
+      }
+      if(vPanel.z < -7.5) fabric=uColor*(.36+.13*sky+.04*f);
+      else if(vPanel.z < -6.5) fabric*=.973;
+      else if(vPanel.z < -5.5) {
+        if(uPhotoLight>.5) fabric=uColor*(.85+.07*diffuse+.025*cos(vUV.x*1350.));
+        else fabric*=.89+.035*cos(vUV.x*2200.);
+      }
+      else if(vPanel.z < -4.5) fabric=vec3(.26,.25,.235)*lighting;
+      else if(vPanel.z < -3.5) fabric*=.87;
       else if(vPanel.z < -2.5) fabric=vec3(.34,.285,.20)*lighting+vec3(.16)*spec;
       else if(vPanel.z < -1.5) fabric=vec3(.16,.155,.145)*lighting;
       vec4 art=vec4(0.);
-      if(vPanel.z>=0. && all(greaterThanEqual(vPanel.xy,vec2(0.))) && all(lessThanEqual(vPanel.xy,vec2(1.)))) {
+      if(inside && vPanel.z> -7.5) fabric*=.64;
+      if(!inside && vPanel.z>=0. && all(greaterThanEqual(vPanel.xy,vec2(0.))) && all(lessThanEqual(vPanel.xy,vec2(1.)))) {
         float region=floor(vPanel.z+.5);
         vec2 offset=vec2(mod(region,2.),floor(region/2.));
         art=texture2D(uArt,(offset+clamp(vPanel.xy,uBorder,1.-uBorder))*.5);
@@ -271,7 +356,7 @@
       image.src=src;
     });
   }
-  function graphics(canvas,gl,vertices) {
+  function graphics(canvas,gl,vertices,model) {
     function compile(kind, source) {
       const shader=gl.createShader(kind); gl.shaderSource(shader,source);gl.compileShader(shader);
       if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
@@ -283,16 +368,20 @@
     if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
     shaders.forEach(shader=>gl.deleteShader(shader)); gl.useProgram(program);
     const buffer=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+    const triangle=new Float32Array(3*vertexStride);
+    triangle.set([-1,-1,0],0);triangle.set([3,-1,0],vertexStride);triangle.set([-1,3,0],2*vertexStride);
+    gl.bufferData(gl.ARRAY_BUFFER,vertices.byteLength+triangle.byteLength,gl.STATIC_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,vertices);gl.bufferSubData(gl.ARRAY_BUFFER,vertices.byteLength,triangle);
+    const count=vertices.length/vertexStride;
     function attr(name,size,offset) {
       const id=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(id);
-      gl.vertexAttribPointer(id,size,gl.FLOAT,false,48,offset*4);
+      gl.vertexAttribPointer(id,size,gl.FLOAT,false,vertexStride*4,offset*4);
     }
-    attr('aPos',3,0);attr('aNormal',3,3);attr('aAmbient',1,6);attr('aUV',2,7);attr('aPanel',3,9);
+    attr('aPos',3,0);attr('aNormal',3,3);attr('aAmbient',1,6);attr('aUV',2,7);attr('aPanel',3,9);attr('aTangent',4,12);
     const uniforms={};
-    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit'])
+    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Pass','Blur','MapContrast','OpenPanels','NormalY','PhotoLight'])
       uniforms[name]=gl.getUniformLocation(program,'u'+name);
-    const textures=['Art','Weave','Knit'].map((key,unit)=>{
+    const textures=['Art','Weave','Knit','Relief','Shadow'].map((key,unit)=>{
       gl.uniform1i(uniforms[key],unit); return gl.createTexture();
     });
     function upload(unit, source, repeat=false) {
@@ -304,12 +393,54 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.generateMipmap(gl.TEXTURE_2D);
     }
     const empty=document.createElement('canvas');empty.width=empty.height=1;
-    upload(0,empty);
+    upload(0,empty);upload(4,empty);
     const ctx=empty.getContext('2d');ctx.fillStyle='#808080';ctx.fillRect(0,0,1,1);
     upload(1,empty);upload(2,knit(),true);
+    ctx.fillStyle='#8080ff';ctx.fillRect(0,0,1,1);upload(3,empty);
     gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
     const atlasSize=Math.min(2048,2**Math.floor(Math.log2(gl.getParameter(gl.MAX_TEXTURE_SIZE))));
     gl.uniform1f(uniforms.Border,1/atlasSize);
+    gl.uniform1f(uniforms.MapContrast,model.detailContrast??.62);
+    gl.uniform1f(uniforms.OpenPanels,model.openPanels?1:0);
+    gl.uniform1f(uniforms.NormalY,model.relief?(model.normalY??-1):0);
+    gl.uniform1f(uniforms.PhotoLight,model.photoLight?1:0);
+    const shadows=[0,1].map(()=>{
+      const framebuffer=gl.createFramebuffer(),texture=gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+      return {framebuffer,texture};
+    });
+    let shadowW=0,shadowH=0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,textures[3]);
+    function drawShadow(zoom) {
+      const factor=Math.min(1,384/Math.max(canvas.width,canvas.height));
+      const w=Math.max(1,Math.round(canvas.width*factor)),h=Math.max(1,Math.round(canvas.height*factor));
+      gl.activeTexture(gl.TEXTURE4);
+      if(w!==shadowW || h!==shadowH) {
+        shadowW=w;shadowH=h;
+        for(const {texture} of shadows) {
+          gl.bindTexture(gl.TEXTURE_2D,texture);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+        }
+      }
+      gl.bindTexture(gl.TEXTURE_2D,textures[4]);gl.bindFramebuffer(gl.FRAMEBUFFER,shadows[0].framebuffer);
+      gl.disable(gl.DEPTH_TEST);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(uniforms.Pass,1);gl.drawArrays(gl.TRIANGLES,0,count);
+      const radius=Math.min(w,h)*.0048*zoom;
+      gl.uniform1f(uniforms.Pass,2);
+      for(let i=0;i<2;i++) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,shadows[1-i].framebuffer);
+        gl.bindTexture(gl.TEXTURE_2D,shadows[i].texture);
+        gl.uniform2f(uniforms.Blur,i?0:radius/w,i?radius/h:0);
+        gl.drawArrays(gl.TRIANGLES,count,3);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,shadows[0].texture);
+      gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(uniforms.Pass,3);gl.drawArrays(gl.TRIANGLES,count,3);
+      gl.enable(gl.DEPTH_TEST);gl.uniform1f(uniforms.Pass,0);
+    }
     return {
       atlasSize, upload,
       draw(state,color,bodyWidth,poly) {
@@ -321,9 +452,13 @@
         gl.uniform3f(uniforms.Eye,sy*cp,sp,cy*cp);gl.uniform2f(uniforms.Scale,scale/aspect,scale);
         gl.uniform2f(uniforms.Pan,state.panX,state.panY);gl.uniform1f(uniforms.Sway,state.sway);
         gl.uniform1f(uniforms.BodyWidth,bodyWidth); gl.uniform1f(uniforms.Poly,poly?1:0);
-        gl.uniform3fv(uniforms.Color,color);gl.drawArrays(gl.TRIANGLES,0,vertices.length/12);
+        gl.uniform3fv(uniforms.Color,color);drawShadow(state.zoom);gl.drawArrays(gl.TRIANGLES,0,count);
       },
-      destroy() { textures.forEach(texture=>gl.deleteTexture(texture));gl.deleteBuffer(buffer);gl.deleteProgram(program); }
+      destroy() {
+        textures.forEach(texture=>gl.deleteTexture(texture));
+        for(const {framebuffer,texture} of shadows){gl.deleteFramebuffer(framebuffer);gl.deleteTexture(texture);}
+        gl.deleteBuffer(buffer);gl.deleteProgram(program);
+      }
     };
   }
 
@@ -341,7 +476,7 @@
         aspect:layer.aspect, panelAspect:layer.panelAspect || (i<2?width/length:sleeveWidth/sleeveLength)
       }));
     });
-    const color=options.color || options.fabric || 'blue', poly=options.material==='polyester' && (!options.garment || options.garment==='short');
+    const color=options.color || options.fabric || 'white', poly=options.material==='polyester' && (!options.garment || options.garment==='short');
     const hex = typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color);
     let rgb = hex ? [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)) : colors[color] || colors.blue;
     if (poly) {
@@ -437,7 +572,7 @@
       const btn=document.createElement('button');btn.type='button';btn.dataset.face=face;
       btn.textContent=labels[face];btn.setAttribute('aria-pressed','false');angleGroup.appendChild(btn);return btn;
     });
-    const state={yaw:.15,pitch:.035,zoom:1,face:'front',panX:0,panY:0,sway:0};
+    const state={yaw:0,pitch:.16,zoom:1,face:'front',panX:0,panY:0,sway:0};
     const cache=new Map(), pointers=new Map(), removers=[];
     const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
     let tool='rotate',vx=0,vy=0,coasting=false,motionTime=0,lastDrag=0;
@@ -497,7 +632,7 @@
       const face=({left:'leftSleeve',right:'rightSleeve',side:'leftSleeve'})[key]||key;
       if(!Object.hasOwn(angles,face)) return;
       stopMotion();
-      Object.assign(state,{yaw:angles[face],pitch:.025,face});selection();
+      Object.assign(state,{yaw:angles[face],pitch:.16,face});selection();
     }
     function zoomBy(value,x,y) {
       const old=state.zoom;
@@ -521,19 +656,20 @@
     function reset() {state.zoom=1;state.panX=state.panY=0;setView('front');}
     function initialize(type,geometry) {
       gpu?.destroy();
-      gpu=graphics(canvas,gl,geometry);
+      gpu=graphics(canvas,gl,geometry,models[type]);
       const target=gpu;activeModel=type;uploadedScene=null;
-      credits.hidden=type!=='jacket';
+      credits.hidden=!models[type].credit;
       const name={short:'Camiseta de manga curta',long:'Camiseta de manga longa',jacket:'Moletom com capuz'}[type];
       pane.setAttribute('aria-label',name+' de referência em 3D');
       setTool(tool);
-      const detail=models[type].detail;
-      weavePending=detail ? loadImage(new URL(detail,assetRoot).href).then(image=>{
+      weavePending=Promise.all([[1,models[type].detail],[3,models[type].relief]].map(async([unit,file])=>{
+        if(!file) return;
+        const image=await loadImage(new URL(file,assetRoot).href);
         if(destroyed || target!==gpu) return;
         const swatch=document.createElement('canvas');swatch.width=swatch.height=Math.min(2048,gpu.atlasSize);
         swatch.getContext('2d').drawImage(image,0,0,swatch.width,swatch.height);
-        gpu.upload(1,swatch);queue();
-      }).catch(()=>{}) : Promise.resolve(); // Cloth geometry and knit are independent of a baked detail atlas.
+        gpu.upload(unit,swatch);queue();
+      })).then(()=>null,error=>error);
       queue();
     }
     async function update(options={}) {
@@ -558,6 +694,9 @@
           if(destroyed || version!==revision) return false;
           gpu.upload(0,atlas);uploadedScene=next;
         }
+        const textureError=await weavePending;
+        if(destroyed || version!==revision) return false;
+        if(textureError) {activeModel=null;throw textureError;}
         renderVersion=version;notice('');selection();
         return true;
       } catch(error) {
@@ -570,14 +709,14 @@
       let waiting;
       do {waiting=pending;await waiting;await weavePending;} while(waiting!==pending);
       if(!gpu || destroyed || renderVersion!==revision || !message.hidden) throw new Error('A prévia 3D ainda não está disponível.');
-      const credit=activeModel==='jacket';
+      const credit=models[activeModel].credit;
       draw();
       const out=document.createElement('canvas');out.width=canvas.width;out.height=canvas.height;
       const ctx=out.getContext('2d'), bg=ctx.createRadialGradient(out.width*.4,out.height*.28,1,out.width*.49,out.height*.5,out.width*.86);
-      bg.addColorStop(0,'#f0eee8');bg.addColorStop(1,'#cbc8be');ctx.fillStyle=bg;ctx.fillRect(0,0,out.width,out.height);
+      bg.addColorStop(0,'#fcfcfb');bg.addColorStop(1,'#edecea');ctx.fillStyle=bg;ctx.fillRect(0,0,out.width,out.height);
       ctx.drawImage(canvas,0,0);
       const result=await new Promise((resolve,reject)=>out.toBlob(blob=>blob?resolve(blob):reject(Error('Não foi possível exportar a prévia.')),'image/png'));
-      return credit ? creditHoodiePNG(result) : result;
+      return credit ? creditModelPNG(result,credit) : result;
     }
     listen(pane,'click',event=>{
       const btn=event.target.closest('button');if(!btn)return;
@@ -650,10 +789,10 @@
   }
   // Preserve the author's attribution when the rendered garment leaves the app.
   // PNG tEXt metadata keeps the image itself clear for the print shop.
-  function creditHoodiePNG(blob) {
+  function creditModelPNG(blob,credit) {
     const fields={
-      Author:'Hoodie by Virtual Pandora',
-      Source:'https://sketchfab.com/3d-models/hoodie-97611a53e3b846f69e0655b210f72b2f',
+      Author:credit.author,
+      Source:credit.source,
       Copyright:'3D model CC BY 4.0: https://creativecommons.org/licenses/by/4.0/',
       Description:'Model optimized, unbranded, recolored and remapped for Mockup SB. The attribution applies to the 3D garment.'
     };

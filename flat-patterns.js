@@ -1,65 +1,179 @@
-// Technical flats use a common pattern board. Registration is at the high
-// shoulder, underarms and hem, so a hoodie hood never counts as body length.
+// The drawing is drafted at 10 units per centimetre on the reference M.
+// X=0 is centre front/back. The shoulder, underarms and hem register the
+// artwork in body measurements, independently of sleeves and hood.
 (() => {
   'use strict';
-  const tee = 'M365 19 Q443 47 522 19 C572 34 616 50 665 72 C716 95 789 185 836 229 L743 329 Q719 314 704 291 C695 411 692 482 694 563 C695 683 704 797 706 859 Q447 873 181 859 C184 791 192 682 194 563 C196 472 188 369 184 291 Q167 313 145 329 L51 229 C101 179 165 100 223 72 Q294 43 365 19Z';
-  const long = 'M365 23 Q444 49 527 22 C586 42 660 66 694 103 C748 179 799 304 826 435 Q863 619 847 768 L836 837 L756 838 L749 768 Q710 595 687 449 Q691 653 699 859 Q449 866 185 859 Q191 641 201 448 Q171 551 138 770 L127 838 L47 838 L38 771 Q19 623 55 438 C79 334 151 157 191 104 Q246 66 365 23Z';
-  const hoodie = 'M311 213 Q306 194 284 180 Q272 148 311 91 Q373 14 444 10 Q521 21 574 93 Q610 150 602 183 L576 215 Q642 239 693 297 C754 377 797 501 833 638 Q864 752 860 779 L862 838 L786 857 L755 797 Q707 720 685 672 L686 801 L676 860 Q444 869 210 860 L200 805 L198 673 Q161 765 124 807 L105 857 L23 837 L23 780 Q51 584 105 466 Q142 363 194 298 Q230 252 311 213Z';
-  const reg={
-    short:{outline:tee,left:184,right:704,shoulder:22,hem:863},
-    long:{outline:long,left:200,right:687,shoulder:25,hem:860},
-    jacket:{outline:hoodie,left:198,right:686,shoulder:218,hem:861}
-  };
-  const path=(d,attrs='')=>'<path d="'+d+'" '+attrs+'/>';
-  const stitch=d=>path(d,'class="flat-stitch"');
-  const seam=d=>path(d,'class="flat-seam"');
-  const mirror=markup=>markup+'<g transform="translate(888 0) scale(-1 1)">'+markup+'</g>';
 
-  function details(type,back) {
-    if(type==='jacket') {
-      const hood = back
-        ? path('M311 213 Q286 186 284 166 Q287 119 328 70 Q388 15 444 10 Q520 20 573 91 Q601 135 602 173 Q599 192 577 216 Q553 246 444 252 Q341 248 311 213Z','class="flat-band"')+
-          seam('M444 12 C438 73 442 180 444 247')+stitch('M450 16 C445 83 449 185 450 245')
-        : path('M311 214 Q286 190 283 165 Q306 123 354 125 Q448 112 534 124 Q578 124 603 165 Q595 197 576 215 Q527 240 446 283 Q383 261 311 214Z','class="flat-inner"')+
-          path('M285 163 Q306 116 346 92 Q402 52 443 12 Q503 47 554 93 Q591 122 602 163 Q565 129 523 133 Q439 126 365 133 Q315 131 285 163Z','class="flat-band"')+
-          seam('M444 15 Q439 72 444 128 M292 170 Q346 245 446 281 Q503 245 595 169')+
-          stitch('M301 181 Q354 245 441 272 M458 270 Q532 228 585 184')+
-          path('M322 580 Q444 574 566 580 Q575 627 620 680 L601 791 Q444 803 284 791 L270 681 Q307 631 322 580Z','class="flat-pocket"')+
-          stitch('M327 587 Q444 582 561 587 M279 681 Q310 641 325 595 M613 681 Q580 642 565 595 M290 783 Q443 796 596 783');
-      return hood+mirror(seam('M194 298 Q223 346 214 447 Q204 566 198 673')+
-        stitch('M200 299 Q228 355 220 443')+
-        path('M24 778 Q74 782 127 802 L104 856 L24 836Z','class="flat-rib"'))+
-        path('M199 801 Q441 816 686 801 L675 859 Q443 866 210 859Z','class="flat-rib"')+
-        stitch('M207 810 Q443 825 679 810');
+  const path = (d, style) => '<path class="flat-' + style + '" d="' + d + '"/>';
+  const seam = d => path(d, 'seam');
+  const stitch = d => path(d, 'stitch');
+  const fold = d => path(d, 'fold');
+  const pair = art => art + '<g transform="scale(-1 1)">' + art + '</g>';
+
+  // Each segment ends at the last point. Preceding points are its Bézier
+  // controls. Mirroring the reverse curves keeps a single unbroken silhouette.
+  function symmetric(startY, half) {
+    const commands = {2: 'L', 4: 'Q', 6: 'C'};
+    let side = '', reverse = '', previous = [0, startY];
+    for (const segment of half) {
+      const command = commands[segment.length];
+      side += command + segment.join(' ');
+      const reversed = [];
+      for (let i = segment.length - 4; i >= 0; i -= 2) {
+        reversed.push(-segment[i], segment[i + 1]);
+      }
+      reversed.push(-previous[0], previous[1]);
+      reverse = command + reversed.join(' ') + reverse;
+      previous = segment.slice(-2);
     }
-    const isLong=type==='long';
-    const neck= back
-      ? path('M340 32 L365 20 Q445 47 523 20 L548 32 Q505 64 444 65 Q378 64 340 32Z','class="flat-rib"')+
-        stitch('M345 38 Q442 102 542 38')
-      : path('M343 32 L365 20 Q444 48 523 20 L548 31 C546 91 506 140 444 143 C385 140 346 94 343 32Z','class="flat-rib"')+
-        path('M365 24 Q443 52 522 24 C520 72 496 112 445 119 C397 116 370 81 365 24Z','class="flat-inner"')+
-        stitch('M339 38 C346 105 392 145 444 148 C504 145 543 103 551 38')+
-        seam('M370 44 Q444 71 519 43');
-    const shoulder= isLong
-      ? seam('M191 105 C225 141 233 220 208 305 Q196 353 201 449')+
-        stitch('M197 106 C231 148 238 221 214 305')+
-        path('M38 768 Q86 764 139 769 L127 837 L48 837Z','class="flat-rib"')
-      : seam('M223 72 C245 119 241 190 209 250 Q196 272 184 291')+
-        stitch('M228 73 C250 125 246 193 214 253 Q202 274 190 290')+
-        seam('M60 221 L152 321')+stitch('M64 218 L156 318');
-    return neck+mirror(shoulder)+seam('M180 841 Q442 853 708 841')+stitch('M180 847 Q442 859 708 847');
+    return 'M0 ' + startY + side + reverse + 'Z';
   }
 
-  function get(type,side) {
-    const r=reg[type], back=side==='back';
-    const neck=type==='jacket' ? (back?'Q444 291 576 218':'Q371 261 445 284 Q511 246 576 218') :
-      (back?'Q444 98 548 32':'C347 99 390 143 444 146 C508 142 544 96 548 32');
-    const leftNeck=type==='jacket'?'311 218':'341 32', rightNeck=type==='jacket'?'576 218':'548 32';
-    const outerTorso = type==='short'?'L665 72 C638 139 655 228 704 291 C692 437 691 496 694 563 Q698 758 706 859 Q447 873 181 859 Q194 660 194 563 C196 472 188 369 184 291 Q258 182 223 72Z':
-      type==='long'?'L694 104 Q705 206 687 449 L699 859 Q444 866 185 859 L201 449 Q177 232 191 104Z':
-      'L693 297 Q697 447 685 672 L686 801 L676 860 Q444 869 210 860 L200 805 L198 673 Q192 450 194 298Z';
-    const printable='M'+leftNeck+' '+neck+' L'+rightNeck+' '+outerTorso;
-    return {...r,printable,art:details(type,back)};
+  const teeShoulder = [124, 51, 170, 64, 217, 82];
+  const teeNape = [[36, 57, 62, 48, 79, 40], [94, 43]];
+  const teeSide = [
+    [259, 335, 249, 421, 251, 508],
+    [252, 607, 256, 694, 256, 755],
+    [197, 760, 89, 760, 0, 760]
+  ];
+  const teeCrown = [229, 86, 237, 93, 247, 103];
+  const shortSleeve = [
+    [235, 88, 248, 99, 263, 109], [319, 144, 374, 175, 426, 201],
+    [381, 258, 326, 319], [325, 321, 323, 320],
+    [298, 304, 277, 283, 260, 269]
+  ];
+  const longSleeve = [
+    teeCrown, [282, 134, 336, 203, 366, 244],
+    [394, 283, 417, 352, 437, 418],
+    [458, 490, 475, 573, 484, 624],
+    [487, 639, 485, 646, 484, 653], [496, 696],
+    [459, 708, 416, 716], [402, 674],
+    [392, 658, 385, 628, 378, 608],
+    [340, 485, 293, 343, 260, 269]
+  ];
+
+  const teeArmhole = back => back
+    ? [216, 145, 230, 225, 260, 269]
+    : [197, 151, 207, 224, 260, 269];
+  const teeNeckEdge = back => back
+    ? [44, 74, 76, 62, 94, 43]
+    : [57, 123, 85, 87, 94, 43];
+
+  function collar(back) {
+    if (back) {
+      return path(symmetric(57, [...teeNape, [76, 62, 44, 74, 0, 74]]), 'band') +
+        pair(path('M0 66 C44 66 75 53 86 41', 'collar-ribs') +
+          stitch('M0 78 C44 78 79 64 96 45'));
+    }
+    return path(symmetric(57, [[37, 57, 64, 48, 79, 40],
+      [74, 79, 42, 108, 0, 108]]), 'inner') +
+      pair(seam('M0 68 C36 68 62 62 77 52')) +
+      path(symmetric(108, [[47, 107, 73, 77, 79, 40], [94, 43],
+        [85, 87, 57, 123, 0, 123]]), 'band') +
+      pair(path('M0 115 C51 115 80 83 86 42', 'collar-ribs') +
+        stitch('M0 127 C56 127 91 90 97 45'));
   }
-  window.SBFlatPatterns={get};
+
+  function sleeveCuff(long) {
+    if (!long) {
+      return stitch('M412 194 Q365 252 310 311') + stitch('M416 196 Q369 256 314 314');
+    }
+    return path('M402 674 Q446 666 484 653 L496 696 Q459 708 416 716Z', 'band') +
+      path('M487 677 Q449 689 410 695', 'cuff-ribs') +
+      stitch('M401 670 Q446 662 484 649') +
+      fold('M481 646 Q467 624 462 601 Q464 624 477 645Z');
+  }
+
+  function tee(type, back) {
+    const long = type === 'long';
+    const cut = long ? longSleeve : shortSleeve;
+    const arm = teeArmhole(back);
+    const outline = symmetric(57, [...teeNape, teeShoulder, ...cut, ...teeSide]);
+    const printable = symmetric(back ? 74 : 123, [teeNeckEdge(back), teeShoulder, arm, ...teeSide]);
+    const armhole = seam('M217 82 C' + arm.join(' '));
+    // Short tapered drag lines sit at the free ends of the seams, leaving
+    // the central panel quiet for layout and legible ink colours.
+    const folds = long
+      ? fold('M260 270 Q252 255 242 248 Q252 254 260 263Z')
+      : fold('M260 269 Q250 258 230 250 Q247 254 259 263Z') +
+        fold('M317 312 Q295 292 287 273 Q290 294 317 312Z');
+    const shoulderTape = stitch('M98 48 Q160 64 215 86');
+    const art = collar(back) + pair(armhole + shoulderTape + sleeveCuff(long) + folds +
+      stitch('M256 740 C196 745 91 745 0 745') +
+      stitch('M256 744 C196 749 91 749 0 749'));
+    return {outline, printable, art, left:-260, right:260, shoulder:40, hem:760,
+      bounds:{halfWidth:long ? 496 : 426, top:40, bottom:760}};
+  }
+
+  const hoodShoulder = [132, 201, 183, 220, 229, 241];
+  const sweatSleeve = [
+    [256, 251, 283, 281, 310, 320],
+    [344, 369, 371, 412, 391, 464],
+    [417, 531, 440, 618, 463, 704],
+    [475, 746, 491, 791, 492, 815], [504, 860],
+    [477, 871, 450, 878, 425, 883], [408, 836],
+    [395, 821, 387, 800, 380, 777],
+    [343, 670, 301, 531, 260, 444]
+  ];
+  const sweatSide = [
+    [258, 526, 259, 681, 261, 772],
+    [261, 812, 263, 832, 253, 855], [247, 909],
+    [171, 916, 89, 916, 0, 916]
+  ];
+  const hoodEdge = [[51, 31, 91, 51, 112, 83],
+    [137, 120, 144, 166, 132, 190], [122, 198, 112, 196]];
+
+  function hood(back) {
+    if (back) {
+      return path(symmetric(30, [...hoodEdge,
+        [130, 219, 131, 248, 116, 272],
+        [94, 308, 42, 337, 0, 349]]), 'hood') +
+        seam('M0 31 C-5 100 -7 173 -3 230 C-1 275 4 311 0 348') +
+        stitch('M5 32 C0 102 -2 176 2 230 Q7 303 5 342') +
+        pair(fold('M112 198 Q94 218 66 225 Q89 223 106 213Z'));
+    }
+    const outer = path(symmetric(30, [...hoodEdge,
+      [78, 220, 35, 246, 0, 262]]), 'hood');
+    const lining = path(symmetric(92, [[42, 86, 91, 101, 110, 126],
+      [129, 151, 126, 177, 113, 193],
+      [83, 219, 40, 234, 0, 251]]), 'inner');
+    return outer + lining +
+      seam('M0 31 Q-2 61 -1 91 M0 93 Q-3 154 1 214 M-85 205 Q0 222 85 205') +
+      stitch('M-77 211 Q0 226 76 211') +
+      pair(fold('M110 147 C109 172 94 191 71 210 C96 191 111 174 110 147Z')) +
+      path('M-119 181 Q-74 202 17 249 L2 260 Q-70 230 -119 181Z', 'band') +
+      path('M121 178 Q105 207 28 252 L0 262 L-15 255 Q75 211 121 178Z', 'band') +
+      stitch('M-122 170 C-120 119 -79 85 -20 82 M20 82 C81 83 123 121 122 169');
+  }
+
+  function hoodie(back) {
+    const arm = back ? [223, 317, 238, 406, 260, 444] : [209, 323, 215, 395, 260, 444];
+    const outline = symmetric(30, [...hoodEdge, hoodShoulder, ...sweatSleeve, ...sweatSide]);
+    const hoodBottom = back
+      ? [[48, 335, 100, 302, 116, 272], [133, 246, 129, 217, 112, 196]]
+      : [[45, 242, 87, 218, 112, 196]];
+    const printable = symmetric(back ? 349 : 262, [...hoodBottom, hoodShoulder, arm, ...sweatSide]);
+    const pocket = back ? '' : path(symmetric(623, [[62, 623, 100, 624, 112, 626],
+      [119, 656, 138, 697, 167, 722], [153, 835],
+      [94, 841, 49, 842, 0, 842]]), 'pocket') +
+      pair(seam('M106 629 C116 672 130 699 156 731') +
+        stitch('M101 630 C111 675 127 706 153 736 M150 831 Q79 838 0 838 M0 628 Q87 628 104 631'));
+    const cuff = path('M408 836 Q454 828 492 815 L504 860 Q466 876 425 883Z', 'band') +
+      path('M494 840 Q461 852 418 859', 'sweat-cuff-ribs') +
+      stitch('M406 832 Q453 824 491 811') +
+      fold('M488 810 Q475 797 464 775 Q472 801 484 811Z M414 834 Q413 819 409 806 Q418 821 418 833Z');
+    const hem = path(symmetric(865, [[103, 864, 188, 863, 253, 855], [247, 909],
+      [171, 916, 89, 916, 0, 916]]), 'band') +
+      pair(path('M0 891 Q158 891 247 883', 'hem-ribs') +
+        stitch('M0 860 Q163 860 255 850') +
+        fold('M208 859 Q215 847 215 829 Q218 848 213 858Z'));
+    return {outline, printable, art:pair(seam('M229 241 C' + arm.join(' ')) + cuff) +
+      hem + pocket + hood(back), left:-260, right:260, shoulder:196, hem:916,
+      bounds:{halfWidth:504, top:30, bottom:916}};
+  }
+
+  function get(type, side) {
+    return type === 'jacket' ? hoodie(side === 'back') : tee(type, side === 'back');
+  }
+  window.SBFlatPatterns = {get};
 })();

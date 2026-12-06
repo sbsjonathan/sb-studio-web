@@ -265,14 +265,24 @@ input:hover,select:hover {
 }
 
 .flat-drawing {stroke:none;fill:none;font:21px "DM Sans",sans-serif;letter-spacing:0}
-.flat-drawing .flat-piece {stroke:#43554f;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
-.flat-drawing .flat-rib {fill:var(--rib);stroke-width:2}
-.flat-drawing .flat-inner {fill:#71827b;stroke-width:2}
-.flat-drawing .flat-band,.flat-drawing .flat-pocket {fill:#98a69f;stroke-width:2}
-.flat-drawing .flat-seam {fill:none;stroke:#65766d;stroke-width:1.65}
-.flat-drawing .flat-stitch {fill:none;stroke:#63766a;stroke-width:1.3;stroke-dasharray:3.3 3}
-.flat-drawing .flat-grid {fill:none;stroke:#52675d;stroke-opacity:.53;stroke-width:1.5}
-.flat-drawing .flat-axis {fill:none;stroke:#40594b;stroke-dasharray:7 5;stroke-width:2}
+.flat-drawing .flat-piece {stroke:#414743;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.flat-drawing .flat-shell,.flat-drawing .flat-hood,.flat-drawing .flat-pocket {fill:#dfe2dd}
+.flat-drawing .flat-inner {fill:#d1d5ce;stroke-width:1.6}
+.flat-drawing .flat-band {fill:#dde0d9;stroke-width:1.55}
+.flat-drawing .flat-hood,.flat-drawing .flat-pocket {stroke-width:1.65}
+.flat-drawing .flat-seam {fill:none;stroke:#59605a;stroke-width:1.65}
+.flat-drawing .flat-stitch {fill:none;stroke:#737a71;stroke-width:1.12;stroke-dasharray:3.3 3.2}
+.flat-drawing .flat-fold {fill:#a3a89e;stroke:none}
+.flat-drawing .flat-collar-ribs,.flat-drawing .flat-cuff-ribs,
+.flat-drawing .flat-sweat-cuff-ribs,.flat-drawing .flat-hem-ribs {
+  fill:none;stroke:#aab0a5;stroke-linecap:butt;stroke-dasharray:.95 3.35
+}
+.flat-drawing .flat-collar-ribs {stroke-width:11}
+.flat-drawing .flat-cuff-ribs {stroke-width:35}
+.flat-drawing .flat-sweat-cuff-ribs {stroke-width:39}
+.flat-drawing .flat-hem-ribs {stroke-width:42}
+.flat-drawing .flat-grid {fill:none;stroke:#6f847d;stroke-opacity:.36;stroke-width:1.4}
+.flat-drawing .flat-axis {fill:none;stroke:#51685e;stroke-dasharray:7 5;stroke-width:1.7}
 .flat-drawing .flat-ruler path {fill:none;stroke:#8d8879;stroke-width:1.5}
 .flat-drawing .flat-ruler text {fill:#49483d;text-anchor:middle}
 .stage {touch-action:none}

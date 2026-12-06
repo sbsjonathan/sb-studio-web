@@ -9,6 +9,7 @@
 
   const fabrics = {
     black: { rgb: [34, 35, 37], contrast: 1.4, sheen: 21 },
+    white: { rgb: [226, 225, 222], contrast: .66, sheen: 0 },
     blue: { rgb: [37, 77, 151], contrast: 1.06, sheen: 12 },
     red: { rgb: [166, 40, 49], contrast: 1.06, sheen: 12 }
   };
@@ -248,7 +249,15 @@
       const ratio = shirt.illumination[lum];
       const diffuse = Math.pow(ratio, contrast + (polyester ? .06 : 0));
       const highlight = (polyester ? 0 : sheen) * Math.pow(Math.max(0, ratio - .86), 1.45);
-      for (let c = 0; c < 3; c++) tones[lum * 3 + c] = tint[c] * diffuse + highlight;
+      for (let c = 0; c < 3; c++) {
+        const light = tint[c] * diffuse + highlight;
+        // Reserve white-jersey highlight detail and headroom for polyester's
+        // specular reflection. The curve joins the diffuse response smoothly.
+        const headroom = 248 - tint[c];
+        tones[lum * 3 + c] = fabric === 'white' && light > tint[c]
+          ? tint[c] + headroom * (1 - Math.exp(-(light - tint[c]) / headroom))
+          : light;
+      }
     }
     const pixels = new Uint8ClampedArray(photo.data);
     for (let i = 0; i < shirt.mask.length; i++) {

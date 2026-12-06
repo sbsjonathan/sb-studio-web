@@ -8,9 +8,17 @@ Adaptação para o simulador: geometria otimizada e reorientada, material de
 algodão e painéis para posicionamento de estampas na frente, nas costas
 e nas mangas.
 
-White Crew Neck T-Shirt e Long Sleeve T-Shirt — Mint
-https://mint.gg/free-3d-models/white-crew-neck-t-shirt
-https://mint.gg/free-3d-models/long-sleeve-t-shirt
-Disponibilizados sob CC0 1.0
+Oversized T-Shirt — Mint
+https://mint.gg/free-3d-models/oversized-t-shirt
+Disponibilizado sob CC0 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
-Geometrias e mapas de tecido adaptados ao simulador.
+Topologia adaptada ao corte oversized do estúdio, com reconstrução frontal,
+lateral e traseira, forro, atlas fotográfico original e mapa de estampa.
+
+Dickies Long Sleeve Shirt — Kodie Russell
+https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e
+Licença Creative Commons Atribuição 4.0 Internacional (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Modelo esculpido no ZBrush e retopologizado pelo autor. O estúdio ajustou
+a posição das mangas, preparou uma versão lisa, adaptou os mapas de
+relevo e de material e calibrou as áreas físicas de aplicação das artes.
