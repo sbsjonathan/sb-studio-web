@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#171819">
+  <meta name="theme-color" content="#f7f5f1">
   <title>SB STUDIO</title>
   <meta name="application-name" content="SB STUDIO">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,6 +26,7 @@
   <script defer src="package-library.js"></script>
   <script defer src="package-folder.js"></script>
   <script defer src="garment-3d.js"></script>
+  <script defer src="view-fullscreen.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -68,6 +69,7 @@
             <button id="view-orbit" type="button" aria-pressed="false">3D · Girar peça</button>
           </div>
           <span id="studio-view-info"></span>
+          <button type="button" id="expand" class="studio-fullscreen" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg><span>Tela cheia</span></button>
         </div>
         <div id="studio-orbit" aria-label="Camiseta em três dimensões" hidden></div>
         <section class="stage" id="stage" aria-label="Prévia da camiseta no manequim">
@@ -75,7 +77,6 @@
           <div class="stage-shade"></div>
           <div class="view-switch" id="sides" role="group" aria-label="Vista da camiseta"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
           <button class="quick-position" id="quick-position" type="button" aria-pressed="false">Mover estampa</button>
-          <button class="stage-action" id="expand" type="button" aria-label="Ampliar prévia" title="Ampliar prévia"><svg class="ico"><use href="#i-expand"/></svg></button>
           <div class="model-caption"><p id="stage-kicker">ESTAMPA</p><h2 id="stage-name">iPhone &amp; Reparo</h2><small id="empty-side" hidden></small></div>
           <div class="stage-pager" role="group" aria-label="Modelos e ângulos">
             <button id="prev" type="button" title="Modelo anterior" aria-label="Modelo anterior"><svg class="ico"><use href="#i-left"/></svg></button>
@@ -128,7 +129,6 @@
       <div class="cards" id="cards" role="group" aria-label="Seleção de estampa"></div>
     </section>
   </main>
-  <dialog id="lightbox" aria-label="Prévia ampliada"></dialog>
   <dialog id="swatches" aria-labelledby="swatch-title">
     <div class="swatch-header"><h2 id="swatch-title">Textura do tecido</h2><button type="button" id="close-swatches" aria-label="Fechar amostras"><svg class="ico"><use href="#i-close"/></svg></button></div>
     <p class="swatch-intro">Amostras de referência em preto.</p>

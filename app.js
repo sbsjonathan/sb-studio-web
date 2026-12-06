@@ -398,26 +398,8 @@
     surface.addEventListener('pointercancel',() => { origin = null; });
     surface.addEventListener('pointerleave',event => { if (!surface.hasPointerCapture(event.pointerId)) origin = null; });
   }
-  const stage = $('stage'), dialog = $('lightbox');
-  function setExpandIcon(expanded) {
-    $('expand').innerHTML = icon(expanded ? 'close' : 'expand');
-    const label = expanded ? 'Fechar prévia ampliada' : 'Ampliar prévia';
-    $('expand').setAttribute('aria-label',label);
-    $('expand').title = label;
-  }
-  $('expand').addEventListener('click',() => {
-    if (dialog.open) { dialog.close(); return; }
-    dialog.append(stage);
-    setExpandIcon(true);
-    dialog.showModal();
-    $('expand').focus({preventScroll:true});
-  });
-  dialog.addEventListener('close',() => {
-    $('stage-home').append(stage);
-    setExpandIcon(false);
-    $('expand').focus({preventScroll:true});
-  });
-  dialog.addEventListener('click',event => { if (event.target === dialog) dialog.close(); });
+  const stage = $('stage');
+  window.SBFullscreen.bind($('stage-home'), $('expand'));
   $('prev').addEventListener('click',() => stepModel(-1));
   $('next').addEventListener('click',() => stepModel(1));
   $('counter').addEventListener('click',() => stepModel(1));

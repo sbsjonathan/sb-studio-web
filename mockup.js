@@ -274,33 +274,34 @@
     return [0, 2, 4].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
   }
 
-  // The registration view uses the same projection and occlusion mask as the finished shirt.
-  function positioningMap(shirt, projection, grid) {
-    const ctx = surface(shirt.width, shirt.height);
-    const pixels = ctx.createImageData(shirt.width, shirt.height);
-    const atlas = grid && projection ? projection.raster() : null;
-    for (let y = 0, i = 0; y < shirt.height; y++) {
-      for (let x = 0; x < shirt.width; x++, i++) {
-        const mask = shirt.mask[i] / 255;
-        const printable = shirt.printMask[i] / 255;
-        let tone = (166 + shirt.light[i] * .27) * (1 - mask) + 104 * mask + 24 * printable;
-        if (grid && printable && x >= shirt.left && x < shirt.left + shirt.w && y >= shirt.top && y < shirt.top + shirt.h) {
-          const col = x - shirt.left, row = y - shirt.top, ix = row * shirt.w + col;
-          const u = atlas ? atlas.us[ix] : (col + .5) / shirt.w;
-          const v = atlas ? atlas.vs[ix] : (row + .5) / shirt.h;
-          if (Number.isFinite(u) && Number.isFinite(v)) {
-            const dx = Math.abs(10*u - Math.round(10*u)) * shirt.w / 10;
-            const dy = Math.abs(10*v - Math.round(10*v)) * shirt.h / 10;
-            const center = Math.min(Math.abs(u - .5)*shirt.w, Math.abs(v - .5)*shirt.h);
-            tone -= printable * Math.max(24 * clamp(1.5 - Math.min(dx, dy), 0, 1), 42 * clamp(2 - center, 0, 1));
-          }
-        }
-        const pos = i * 4;
-        pixels.data[pos] = pixels.data[pos + 1] = pixels.data[pos + 2] = tone;
-        pixels.data[pos + 3] = 255;
+  function photoGrid(shirt, projection, panel, sleeve) {
+    const {left,top,w,h} = shirt;
+    const ctx = surface(w,h), pixels = ctx.createImageData(w,h);
+    const atlas = projection?.raster(), mask = sleeve ? shirt.mask : shirt.printMask;
+    const stepX = panel ? 5/panel.widthCm : .1, stepY = panel ? 5/panel.lengthCm : .1;
+    for (let y=0;y<h;y++) {
+      for (let x=0;x<w;x++) {
+        const i=y*w+x, coverage=mask[(top+y)*shirt.width+left+x];
+        if (!coverage) continue;
+        const u=atlas ? atlas.us[i] : (x+.5)/w, v=atlas ? atlas.vs[i] : (y+.5)/h;
+        if (!Number.isFinite(u)) continue;
+        // The grid follows the projected cloth. Local derivatives keep the lines legible
+        // when the print panel is seen almost edge-on along a sleeve.
+        const right=x+1<w && Number.isFinite(atlas?.us[i+1]) ? i+1 : i;
+        const below=y+1<h && Number.isFinite(atlas?.us[i+w]) ? i+w : i;
+        const du=atlas ? Math.max(.1/w,Math.hypot(atlas.us[right]-u,atlas.us[below]-u)) : 1/w;
+        const dv=atlas ? Math.max(.1/h,Math.hypot(atlas.vs[right]-v,atlas.vs[below]-v)) : 1/h;
+        const dx=u-.5, xLine=Math.abs(dx-Math.round(dx/stepX)*stepX)/du;
+        const yLine=Math.abs(v-Math.round(v/stepY)*stepY)/dv;
+        const center=Math.abs(dx)/du<1.8, distance=Math.min(xLine,yLine);
+        const opacity=clamp((center ? 2.6 : 1.65)-distance,0,1);
+        if (!opacity) continue;
+        const p=i*4;
+        pixels.data[p]=center?255:249; pixels.data[p+1]=center?169:242; pixels.data[p+2]=center?85:216;
+        pixels.data[p+3]=opacity*coverage*(center?.94:.76);
       }
     }
-    ctx.putImageData(pixels, 0, 0);
+    ctx.putImageData(pixels,0,0);
     return ctx.canvas;
   }
 
@@ -418,7 +419,6 @@
     const w = plate.naturalWidth, h = plate.naturalHeight;
     const photo = readImage(plate, w, h);
     const shirt = measureShirt(photo, mask ? readImage(mask, w, h) : null);
-    if (options.positionGuide) shirt.shade.fill(1);
     shirt.printMask = shirt.mask;
     if (printMask) {
       if (printMask.naturalWidth !== w || printMask.naturalHeight !== h) throw new Error('A máscara da estampa não corresponde à foto.');
@@ -434,15 +434,19 @@
       owner.active = revision;
     }
     const aspect = Number(options.projection?.aspect) > 0 ? Number(options.projection.aspect) : shirt.w / shirt.h;
-    let physicalReference = null, physicalMap = null, mapKey = '';
+    const editSleeve = options.editSurface==='leftSleeve' || options.editSurface==='rightSleeve';
+    let physicalReference = null, physicalMap = null, mapKey = '', gridOverlay = null;
     const geometry = Object.freeze({ left: shirt.left, top: shirt.top, w: shirt.w, h: shirt.h, width: w, height: h,
-      get aspect() { return physicalReference ? physicalReference.widthCm / physicalReference.lengthCm : aspect; } });
+      get aspect() {
+        if (!physicalReference) return aspect;
+        return editSleeve ? physicalReference.sleeveWidthCm/physicalReference.sleeveLengthCm : physicalReference.widthCm/physicalReference.lengthCm;
+      } });
     const photoProjection = options.projection ? window.GarmentProjection.create(options.projection, geometry) : null;
-    let projection = photoProjection;
+    let projection = photoProjection, editProjection = photoProjection;
     const identity = (x, y) => ({ x, y });
-    const project = (x,y) => projection ? projection.project(x,y) : identity(x,y);
-    const unproject = (x,y) => projection ? projection.unproject(x,y) : identity(x,y);
-    const viewBounds = box => projection ? projection.viewBounds(box) : box;
+    const project = (x,y) => editProjection ? editProjection.project(x,y) : identity(x,y);
+    const unproject = (x,y) => editProjection ? editProjection.unproject(x,y) : identity(x,y);
+    const viewBounds = box => editProjection ? editProjection.viewBounds(box) : box;
     const backgrounds = new Map();
     let polyester = null;
     const artwork = new Map();
@@ -466,9 +470,11 @@
       if (next !== projection || reference !== physicalReference) {
         backgrounds.clear();
         overlays.clear();
+        gridOverlay=null;
       }
       physicalReference = reference || null;
       projection = next;
+      editProjection = editSleeve && reference ? physicalMap.sleeve(options.editSurface) : next;
     }
     function toPanel(layer, reference, face, model) {
       // Catalogue art is still stored in historical photo coordinates. Lift its
@@ -520,8 +526,8 @@
 
     function onFabric(x, y) {
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > 1 || y > 1) return false;
-      if (projection) {
-        if (!projection.includes(x, y)) return false;
+      if (editProjection) {
+        if (!editProjection.includes(x, y)) return false;
         ({x, y} = project(x, y));
         if (x < 0 || x > 1 || y < 0 || y > 1) return false;
       }
@@ -606,6 +612,7 @@
       const reach = Math.ceil(clamp(radius, 0, 32));
       let closest = reach * reach + 1, hit = null;
       for (let i = layers.length - 1; i >= 0; i--) {
+        if (options.editSurface && layers[i].surface && layers[i].surface!==options.editSurface) continue;
         const key = layers[i].id ?? i, patch = overlays.get(key)?.image;
         if (!patch) continue;
         const left = Math.max(x - reach, patch.x), top = Math.max(y - reach, patch.y);
@@ -644,17 +651,15 @@
       if (token !== sequence || owner.active !== revision) return;
       if (!Object.hasOwn(fabrics, config.fabric)) throw new Error('Cor de tecido inválida.');
       const synthetic = config.material === 'polyester' && (options.garment || config.garment || 'short') === 'short' && !options.technical;
-      const backgroundKey = options.positionGuide ? (config.grid ? 'guide-grid' : 'guide') : config.fabric + (synthetic ? '/polyester' : '/cotton');
-      if (!backgrounds.has(backgroundKey)) {
+      const backgroundKey = config.fabric + (synthetic ? '/polyester' : '/cotton');
+      if (!options.editSurface && !backgrounds.has(backgroundKey)) {
         if (synthetic && !polyester) polyester = polyesterLighting(shirt);
         if (backgrounds.size >= 3) {
           const oldest = backgrounds.keys().next().value;
           backgrounds.get(oldest).width = 1;
           backgrounds.delete(oldest);
         }
-        backgrounds.set(backgroundKey, options.positionGuide
-          ? positioningMap(shirt, projection, config.grid)
-          : dye(photo, shirt, config.fabric, synthetic ? polyester : null));
+        backgrounds.set(backgroundKey, dye(photo, shirt, config.fabric, synthetic ? polyester : null));
       }
       const used = new Set();
       const prepared = [];
@@ -669,7 +674,14 @@
         if (signature) add('signature', signature, layoutFrame(signature, 1, layout.signature), config.ink);
         if (motif) add('motif', motif, layoutFrame(motif, config.scale, { ...(layout ? layout.motif : placement), ...placementOverrides, ...print.placement }), config.ink);
       }
-      ctx.drawImage(backgrounds.get(backgroundKey), 0, 0);
+      ctx.drawImage(options.editSurface ? plate : backgrounds.get(backgroundKey), 0, 0);
+      if (options.editSurface && config.grid) {
+        if (!gridOverlay) {
+          const panel=editSleeve && physicalReference ? {widthCm:physicalReference.sleeveWidthCm,lengthCm:physicalReference.sleeveLengthCm} : physicalReference;
+          gridOverlay=photoGrid(shirt,editProjection,panel,editSleeve);
+        }
+        ctx.drawImage(gridOverlay,shirt.left,shirt.top);
+      }
       for (const patch of prepared) ctx.drawImage(patch.image, patch.x, patch.y);
       for (const key of overlays.keys()) if (!used.has(key)) overlays.delete(key);
     }
@@ -692,7 +704,7 @@
     }
 
     if (!options.deferFirstFrame) await set({});
-    return { set, setReference, toPanel, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer,
+    return { set, setReference, toPanel, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer, technical:Boolean(options.technical),
       designPoint:projection?.designPoint, photoWidth:projection?.widthAt };
   }
 

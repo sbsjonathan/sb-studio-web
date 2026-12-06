@@ -22,7 +22,7 @@
   let selected = new Set(), isolated = null, multi = false;
   let scene = null, viewToken = 0, paintFrame = 0, drag = null, zoom = 1;
   let panX = 0, panY = 0;
-  let dirty = false, busy = false, revision = 0, lastSaved = '', stateId = 0, savedStateId = 0;
+  let dirty = false, busy = false, revision = 0, stateId = 0, savedStateId = 0;
   const undoStack = [], redoStack = [];
 
   function feedback(text, error = false) {
@@ -36,13 +36,13 @@
   }
 
   function fileStatus() {
-    $('file-status').textContent = dirty ? 'Alterações por salvar' : lastSaved || 'Novo pacote';
+    $('signature-insert').disabled = busy;
     $('save').disabled = busy;
     $('save-folder').disabled = busy || !hasArt();
     $('production-kit').disabled = busy || !hasArt() || !physical();
     $('open-studio').disabled = busy || !hasArt();
     $('apply-reference').disabled = busy;
-    for (const id of ['open','new-package','import','uniformes-open','package-name','group-name']) $(id).disabled = busy;
+    for (const id of ['open','import','uniformes-open','package-name','group-name']) $(id).disabled = busy;
     for (const id of ['copy','remove']) $(id).disabled = busy || !selected.size;
     $('undo').disabled = busy || !undoStack.length;
     $('redo').disabled = busy || !redoStack.length;
@@ -133,21 +133,20 @@
     const legacy=!physical();
     const hasMesh=Boolean(window.SBGarment3D?.supports?.(garment));
     if(legacy) mode='photo';
-    if(isSleeve() && mode==='photo') mode='flat';
     if(!hasMesh && mode==='orbit') mode='flat';
     for(const button of $('display-mode').children) {
       const name=button.dataset.display;
       button.setAttribute('aria-pressed',String(mode===name));
-      button.disabled=(name==='photo' && isSleeve()) || (name==='orbit' && !hasMesh);
-      button.title=button.disabled ? name==='orbit'?'Use o plano 2D para conferir este corte.':'Confira a manga no plano 2D.' : '';
+      button.disabled=name==='orbit' && !hasMesh;
+      button.title=button.disabled ? 'Use o plano 2D para conferir este corte.' : '';
     }
     display($('model-label'),mode==='photo');
     display($('stage'),mode!=='orbit'); display($('orbit-stage'),mode==='orbit');
     $('plane').classList.toggle('flat-plane',mode!=='photo');
-    display(document.querySelector('.view-tools'),mode!=='orbit');
+    display($('zoom'),mode!=='orbit');
     display($('scope'),mode==='photo');
     for(const button of $('side').children) display(button,!legacy || !button.dataset.side.endsWith('Sleeve'));
-    $('grid').title=mode==='flat'?'Grade em intervalos de 5 cm':'Grade do modelo em intervalos de 10%';
+    syncGrid();
     if(mode!=='orbit' && orbit) { orbit.destroy();orbit=null; }
   }
   async function setMode(next) {
@@ -295,10 +294,15 @@
 
   function updateHint() {
     if(mode==='orbit') { $('view-note').textContent='Gire a peça para conferir a aplicação. Ajuste as medidas no painel ou arraste a arte no modo 2D.';return; }
+    const view = mode==='photo' && scene?.technical ? 'Costas em desenho técnico. ' : '';
+    if (!baseLayers().length) {
+      $('view-note').textContent=view+'Adicione uma arte para posicioná-la nesta área.';
+      return;
+    }
     const hint = multi ? 'Toque nos elementos para incluir ou retirar da seleção. Arraste para mover o conjunto.' :
       exactGroup() ? 'Arraste o grupo. Para editar só um elemento, selecione seu nome na lista.' :
       'Toque na estampa para selecionar e arraste para posicionar. O canto inferior ajusta o tamanho.';
-    $('view-note').textContent = hint + (zoom > 1 ? ' Arraste o fundo para percorrer a peça.' : '');
+    $('view-note').textContent = view + hint + (zoom > 1 ? ' Arraste o fundo para percorrer a peça.' : '');
   }
 
   function refreshPanel() {
@@ -322,6 +326,8 @@
       list.append(header, ...order.filter(part=>byGroup.get(part.id) === group).map(part=>layerButton(part,group)));
     }
     const combined = exactGroup(), individual = parts.find(p=>selected.has(p.id));
+    display($('signature-remember'), side === 'front' && !!physical() && scope === 'base' &&
+      selected.size === 1 && individual?.imageId === signatureId);
     $('count').textContent = String(parts.length);
     display($('empty'), !parts.length); display($('selection-tools'), !!parts.length); display($('layer-actions'), !!selected.size);
     $('multi').setAttribute('aria-pressed', String(multi));
@@ -339,8 +345,40 @@
     refreshPosition(); fileStatus();
   }
 
-  let grid = false;
-  const drawing = () => ({grid, garment, ink:'original', layers:visibleLayers()});
+  const gridKey = 'mockup-sb.grade';
+  const snapKey = 'mockup-sb.encaixar';
+  function preference(key, fallback) {
+    try { return localStorage.getItem(key) === null ? fallback : localStorage.getItem(key) === 'true'; }
+    catch { return fallback; }
+  }
+  function remember(key, value) {
+    try { localStorage.setItem(key, String(value)); } catch { /* Current session still works. */ }
+  }
+  let grid = preference(gridKey, true), snap = preference(snapKey, false);
+  function syncGrid() {
+    const interval = physical() ? '5 cm' : '10%';
+    $('grid').querySelector('span').textContent = 'Grade · ' + interval;
+    $('grid').title = (grid ? 'Ocultar' : 'Mostrar') + ' a grade de ' + interval;
+    $('grid').setAttribute('aria-pressed',String(grid));
+    display($('snap-label'),mode !== 'orbit');
+    $('snap-grid').checked = grid && snap;
+    $('snap-grid').disabled = !grid;
+  }
+  function snapCenter(x,y) {
+    const panel = panelSize();
+    if (!panel) return {x:Math.round(x*10)/10, y:Math.round(y*10)/10};
+    return {
+      x:.5 + Math.round((x-.5)*panel.widthCm/5)*5/panel.widthCm,
+      y:Math.round(y*panel.lengthCm/5)*5/panel.lengthCm
+    };
+  }
+  function drawing() {
+    const photoFace = side==='back' ? 'back' : 'front';
+    const layers = mode==='photo' && physical()
+      ? [photoFace,'leftSleeve','rightSleeve'].flatMap(surface => surface===side ? visibleLayers() : api.getLayers(pkg,model,surface,garment))
+      : visibleLayers();
+    return {grid, garment, ink:'original', layers};
+  }
   function queuePaint() {
     if (!scene || paintFrame) return;
     paintFrame = requestAnimationFrame(async () => {
@@ -348,7 +386,7 @@
       const target = scene;
       if (!target) return;
       try {
-        if(mode==='orbit' && orbit) await orbit.update({pkg,garment,side});
+        if(mode==='orbit' && orbit) await orbit.update({pkg,garment,side,grid});
         else await target.set(drawing());
         if (target === scene) showSelection();
       } catch (error) { if (target === scene) feedback(error.message, true); }
@@ -370,21 +408,23 @@
         const fresh=window.SBFlatEditor.mount(canvas,{side,garment,panel:panelSize()});
         if(mode==='orbit') {
           orbit ||= window.SBGarment3D.mount($('orbit-stage'),{onFallback:()=>setMode('flat')});
-          await orbit.update({pkg,garment,side});
+          await orbit.update({pkg,garment,side,grid});
         } else await fresh.set(drawing());
         if(ticket!==viewToken) return;
         $('preview').replaceWith(canvas);scene=fresh;
         $('stage').setAttribute('aria-busy','false');display($('load'),false);
         refreshPanel();focusZoom();return;
       }
-      await window.SB_PREPARE_MEDIA(model, side, garment);
+      const photoFace=side==='back' ? 'back' : 'front';
+      await window.SB_PREPARE_MEDIA(model, photoFace, garment);
       if (ticket !== viewToken) return;
-      const plate = window.SB_PLATES(model, side, garment);
+      const plate = window.SB_PLATES(model, photoFace, garment);
       const canvas = document.createElement('canvas');
-      canvas.id = 'preview'; canvas.setAttribute('aria-label','Posicionamento na ' + faces[side] + ' · ' + $('model').selectedOptions[0].text);
-      const fresh = await window.Mockup.mount(canvas, {plate:plate.src, mask:plate.mask, printMask:plate.printMask, projection:plate.projection, technical:plate.technical, garment, positionGuide:true, deferFirstFrame:true});
+      canvas.id = 'preview';
+      canvas.setAttribute('aria-label',[plate.technical?'Desenho técnico':'Foto',faces[side],$('model').selectedOptions[0].text].join(' · '));
+      const fresh = await window.Mockup.mount(canvas, {plate:plate.src, mask:plate.mask, printMask:plate.printMask, projection:plate.projection, technical:plate.technical, garment, editSurface:side, deferFirstFrame:true});
       if (ticket !== viewToken) return;
-      fresh.setReference(physical()||null,side,model);
+      fresh.setReference(physical()||null,photoFace,model);
       await fresh.set(drawing());
       if (ticket !== viewToken) return;
       $('preview').replaceWith(canvas);
@@ -484,7 +524,10 @@
       if (resize) {
         const distance = v=>Math.hypot((v.x-box.cx)*scene.geometry.aspect,v.y-box.cy);
         dest = {w:box.w*distance(p)/Math.max(.00001,distance(origin))};
-      } else dest = {x:box.cx + p.x-origin.x, y:box.cy + p.y-origin.y};
+      } else {
+        const x = box.cx + p.x-origin.x, y = box.cy + p.y-origin.y;
+        dest = grid && snap ? snapCenter(x,y) : {x,y};
+      }
       place(dest, {items,box,batch:drag});
     };
     guides.onpointerup = e => {
@@ -497,6 +540,76 @@
   }
 
   const isDrawing = file => /\.(?:cdr|svg)$/i.test(file.name) || file.type === 'image/svg+xml';
+  const signatureId = 'sb-assinatura-inferior-0411b';
+  const signatureKey = 'sb-mockup-assinatura-inferior-v1';
+  const defaultSignature = {widthCm:6, sideCm:3, hemCm:3};
+
+  function signatureSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(signatureKey));
+      if (saved && saved.widthCm > 0 && saved.sideCm >= 0 && saved.hemCm >= 0 &&
+        Object.keys(defaultSignature).every(k => Number.isFinite(saved[k]))) return saved;
+    } catch {}
+    return defaultSignature;
+  }
+
+  async function insertSignature() {
+    if (busy) return;
+    if (!physical()) {
+      await setMode('flat');
+      if (!physical()) return;
+    }
+    setBusy(true);
+    try {
+      let layer = pkg.sides.front.find(p => p.imageId === signatureId);
+      if (!layer) {
+        const image = pkg.images.find(im => im.id === signatureId) ||
+          await api.importImage(new File([window.SBHemSignatureSvg], 'Assinatura inferior.svg', {type:'image/svg+xml'}));
+        image.id = signatureId;
+        const {widthCm, sideCm, hemCm} = signatureSettings();
+        const panel = api.panelFor(pkg,'front'), heightCm = widthCm * image.height / image.width;
+        if (sideCm + widthCm > panel.widthCm || hemCm + heightCm > panel.lengthCm) {
+          throw Error('A assinatura e suas margens ultrapassam as medidas da frente desta peça.');
+        }
+        const before = snapshot();
+        const id = api.addImage(pkg, image, 'front', {
+          x:(sideCm + widthCm / 2) / panel.widthCm,
+          y:1 - (hemCm + heightCm / 2) / panel.lengthCm,
+          w:widthCm / panel.widthCm
+        });
+        layer = pkg.sides.front.find(p => p.id === id);
+        markChanged(before);
+      }
+      const changedSide = side !== 'front';
+      side = 'front'; scope = 'base'; multi = false;
+      isolated = layer.id; selected = new Set([layer.id]);
+      if (changedSide) await loadView(true);
+      else { refreshPanel(); focusZoom(); queuePaint(); }
+      scheduleDraft();
+      feedback('Assinatura inferior selecionada na frente da peça.');
+    } catch (error) { feedback(error.message, true); }
+    finally { setBusy(false); }
+  }
+
+  function rememberSignature() {
+    const layer = selectedFrom(pkg.sides.front)[0];
+    if (busy || side !== 'front' || scope !== 'base' || selected.size !== 1 || layer?.imageId !== signatureId) return;
+    const panel = api.panelFor(pkg,'front'), measure = api.measureLayer(pkg,layer,'front');
+    const sideCm = layer.x * panel.widthCm - measure.widthCm / 2;
+    const hemCm = panel.lengthCm - measure.centerYCm - measure.heightCm / 2;
+    if (sideCm < -.001 || hemCm < -.001 || sideCm + measure.widthCm > panel.widthCm + .001 ||
+        hemCm + measure.heightCm > panel.lengthCm + .001) {
+      feedback('Posicione a assinatura inteira dentro da frente da peça para guardar o padrão.',true);
+      return;
+    }
+    try {
+      localStorage.setItem(signatureKey, JSON.stringify({
+        widthCm:measure.widthCm, sideCm:Math.max(0,sideCm), hemCm:Math.max(0,hemCm)
+      }));
+      feedback('Largura e distâncias da lateral e da barra guardadas para os próximos projetos neste navegador.');
+    } catch { feedback('Este navegador não conseguiu guardar o padrão da assinatura.',true); }
+  }
+
   async function importFiles(files) {
     if (busy || !files.length) return;
     const target = side, accepted = [], errors = [], before = snapshot();
@@ -567,31 +680,13 @@
     }
   }
 
-  function confirmReplace(action = 'Abrir outro pacote') {
+  function confirmReplace() {
     if (!dirty) return Promise.resolve(true);
     const d = $('replace');
-    $('replace-action').textContent = action;
     return new Promise(resolve => {
       d.returnValue = 'cancel'; d.addEventListener('close', () => resolve(d.returnValue === 'replace'), { once: true });
       d.showModal();
     });
-  }
-
-  async function newPackage() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (!await confirmReplace('Criar novo pacote')) return;
-      pkg = api.create();
-      resetHistory();
-      lastSaved = '';
-      $('package-name').value = pkg.name;
-      side = 'front'; mode='flat';garment=pkg.reference.garment;$('garment').value=garment;
-      selected = new Set();
-      zoom = 1;
-      feedback('');
-      await loadView(); await saveDraft();
-    } finally { setBusy(false); }
   }
 
   async function openFile(file) {
@@ -601,7 +696,7 @@
     try {
       const next = await api.read(file);
       if (!await confirmReplace()) { feedback(''); return; }
-      pkg = next; resetHistory(); lastSaved = 'Pacote aberto';
+      pkg = next; resetHistory();
       side = Object.keys(faces).find(face=>pkg.sides[face]?.length)||'front';
       mode=physical()?'flat':'photo';
       if(physical()) {garment=pkg.reference.garment;$('garment').value=garment;}
@@ -639,7 +734,7 @@
         }
       }
       const version = revision, result = await api.save(pkg, { directoryHandle });
-      if (version === revision) { dirty = false; savedStateId = stateId; lastSaved = 'Pacote salvo'; }
+      if (version === revision) { dirty = false; savedStateId = stateId; }
       scheduleDraft();
       saveNotice(result.method === 'directory' ? `${result.filename} salvo na pasta ${directoryHandle.name}.` : `Download de ${result.filename} iniciado.`);
     } catch (error) {
@@ -668,7 +763,8 @@
     markChanged(before); refreshPanel(); feedback('Elementos desagrupados.');
   }
   function keyboard(e) {
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]:not(.sb-view-dialog)')) return;
+    if (e.key === 'Escape' && document.querySelector('.sb-view-dialog[open]')) return;
     const key = e.key.toLowerCase();
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && key === 's') {
       e.preventDefault();
@@ -691,6 +787,8 @@
     if (dir && selected.size) { e.preventDefault(); nudge(dir,e.shiftKey); }
   }
   function bind() {
+    $('signature-insert').onclick = insertSignature;
+    $('signature-remember').onclick = rememberSignature;
     let nameBatch = {};
     $('package-name').onfocus = () => { nameBatch = {}; };
     $('package-name').oninput = e => {
@@ -719,11 +817,12 @@
       $('selection-status').textContent = caption + ' elementos';
     };
     $('group-name').onkeydown = e => { if (e.key==='Enter') e.target.blur(); };
-    $('grid').onclick = () => { grid = !grid; $('grid').setAttribute('aria-pressed',String(grid)); queuePaint(); };
+    $('grid').onclick = () => { grid = !grid; remember(gridKey,grid); syncGrid(); queuePaint(); };
+    $('snap-grid').onchange = e => { snap = e.target.checked; remember(snapKey,snap); };
+    window.SBFullscreen.bind(document.querySelector('.scene'), $('fullscreen'));
     document.addEventListener('keydown',keyboard);
     $('open').onclick = () => $('package-file').click();
     for(const button of $('display-mode').children) button.onclick=()=>setMode(button.dataset.display);
-    $('new-package').onclick = newPackage;
     $('package-file').onchange = e => { const file = e.target.files[0]; e.target.value = ''; openFile(file); };
     $('save').onclick = () => saveFile();
     $('save-folder').hidden = typeof window.showDirectoryPicker !== 'function';
@@ -857,7 +956,7 @@
         side=pkg.sides[draft.side]?draft.side:'front';
         mode=physical() && ['flat','photo','orbit'].includes(draft.mode)?draft.mode:physical()?'flat':'photo';
         selected=new Set((draft.selected||[]).filter(id=>baseLayers().some(layer=>layer.id===id)));
-        dirty=Boolean(draft.dirty);stateId=++revision;savedStateId=dirty?-1:stateId;lastSaved='Rascunho recuperado';
+        dirty=Boolean(draft.dirty);stateId=++revision;savedStateId=dirty?-1:stateId;
         $('package-name').value=pkg.name;$('garment').value=garment;$('model').value=model;
         if(dirty) feedback('Rascunho recuperado neste navegador.');
       }
