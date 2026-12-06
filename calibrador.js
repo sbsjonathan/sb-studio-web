@@ -646,14 +646,33 @@
     $('uniformes-count').textContent = entries.length + (allSvg ? ' estampas em SVG' : ' arquivos do CorelDRAW');
     const dialog = $('uniformes-dialog');
     $('uniformes-open').onclick = () => dialog.showModal();
+    function thumbnail(src) {
+      const image = new Image();
+      image.alt = ''; image.src = src;
+      return image;
+    }
     for (const entry of entries) {
-      const button = document.createElement('button'), image = document.createElement('img');
+      const button = document.createElement('button');
       const name = document.createElement('span');
       const art = catalog.get(entry.name.replace(/\.(cdr|svg)$/i,''));
       button.type = 'button'; button.dataset.code = entry.code; button.title = entry.name;
-      image.alt = ''; image.src = art?.thumbnail || 'assets/corel-uniformes/' + entry.code + '.png';
+      const front = art?.thumbnail || 'assets/corel-uniformes/' + entry.code + '.png';
       name.textContent = art ? entry.code + ' · ' + art.title : entry.name;
-      button.append(image, name);
+      const back = art?.pages.find(page => page.side === 'back' && page.thumbnail);
+      if (back) {
+        button.className = 'uniform-duplex';
+        button.setAttribute('aria-label', name.textContent);
+        const pair = document.createElement('span');
+        pair.className = 'uniform-previews';
+        for (const [label, src] of [['Frente', front], ['Verso', back.thumbnail]]) {
+          const face = document.createElement('span'), caption = document.createElement('span');
+          caption.textContent = label;
+          face.append(thumbnail(src), caption); pair.append(face);
+        }
+        button.append(pair);
+      } else button.append(thumbnail(front));
+      name.className = 'uniform-title';
+      button.append(name);
       button.onclick = () => {
         dialog.close();
         const bytes = Uint8Array.from(atob(entry.data), c => c.charCodeAt(0));

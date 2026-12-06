@@ -16,7 +16,7 @@
     ['08-Processador.cdr', 'Processador', [], 'b86069b6325ed4108d17d4e1a2f150c899e134a079da20005f1c0ebe74a8b222', [front, hem]],
     ['09-Restauracao-iOS.cdr', 'Restauração iOS', ['Símbolo da Apple', 'Barra de progresso', signature], 'efe315cf50b5e843ddcbdfa064d7225c2a1320d11955e1d303b606bfe25019be', [hemLayout]],
     ['10-Servicos-frente-e-verso.cdr', 'Serviços · frente e verso', ['Folha', 'SB entrelaçado'], '6fc8744614ebeb157128cf19709acb0e92d831e0c62fdd31ec8ceb65f87235b2', [
-      {label:'Peito esquerdo · frente', side:'front', placement:'left-chest'}, {label:'Serviços · costas', side:'back'}
+      {label:'Peito esquerdo · frente', side:'front', placement:'left-chest'}, {label:'Serviços · costas', side:'back', thumbnail:'assets/corel-uniformes/10-verso.png'}
     ]]
   ].map(([fileName, title, layerNames, sha256, pages = [front], hiddenGroupIds = []]) => ({
     fileName, title, layerNames, sha256, pages, hiddenGroupIds, thumbnail:'assets/corel-uniformes/' + fileName.slice(0, 2) + '.png'

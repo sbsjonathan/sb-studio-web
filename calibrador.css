@@ -791,7 +791,7 @@ dialog button {
 .uniformes-sample img + img { margin-left:-8px; transform:rotate(5deg); background:#aeb0a8; }
 #uniformes-dialog { width:min(530px,calc(100% - 24px)); max-width:100%; max-height:88vh; max-height:88dvh; overflow:auto; }
 #uniformes-grid {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:12px 0 18px;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0 18px;
 }
 #uniformes-grid button { flex-direction:column; padding:0; overflow:hidden; justify-content:flex-start; }
 #uniformes-grid img {
@@ -800,10 +800,18 @@ dialog button {
 }
 #uniformes-grid [data-code="02"] img, .uniformes-sample img + img { background:#353935; }
 #uniformes-grid :is([data-code="06"],[data-code="07"]) img { background:#969991; }
-#uniformes-grid span { line-height:1.2; padding:0 4px 8px; text-align:center; }
+#uniformes-grid .uniform-title { line-height:1.2; padding:0 4px 6px; text-align:center; }
+#uniformes-grid .uniform-duplex { grid-column:1 / -1; }
+.uniform-previews { display:grid; grid-template-columns:1fr 1fr; gap:1px; width:100%; background:var(--panel); }
+.uniform-previews > span { position:relative; min-width:0; }
+#uniformes-grid .uniform-previews img { height:85px; padding:7px 6px 20px; background:#505550; }
+.uniform-previews > span > span { position:absolute; bottom:3px; left:0; right:0; color:white; font-size:.72rem; }
 @media(max-width:510px) {
-  #uniformes-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  #uniformes-grid img { height:55px; }
+  #uniformes-dialog { padding:14px; }
+  #uniformes-grid { gap:5px; margin:8px 0 12px; }
+  #uniformes-grid button { gap:3px; }
+  #uniformes-grid img { height:49px; padding:5px; }
+  #uniformes-grid .uniform-previews img { height:67px; }
 }
 
 @media(max-width:800px) {
