@@ -452,10 +452,12 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
       return {framebuffer,texture};
     });
-    let shadowW=0,shadowH=0;
+    let shadowW=0,shadowH=0,shadowCamera=null;
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,textures[3]);
-    function drawShadow(zoom) {
-      const factor=Math.min(1,384/Math.max(canvas.width,canvas.height));
+    function drawShadow(state,bodyWidth,moving) {
+      // Below the ground plane the shadow composite is fully transparent.
+      if(Math.sin(state.pitch)<=-.07) return;
+      const factor=Math.min(1,(moving?192:384)/Math.max(canvas.width,canvas.height));
       const w=Math.max(1,Math.round(canvas.width*factor)),h=Math.max(1,Math.round(canvas.height*factor));
       gl.activeTexture(gl.TEXTURE4);
       if(w!==shadowW || h!==shadowH) {
@@ -465,25 +467,36 @@
           gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
         }
       }
-      gl.bindTexture(gl.TEXTURE_2D,textures[4]);gl.bindFramebuffer(gl.FRAMEBUFFER,shadows[0].framebuffer);
-      gl.disable(gl.DEPTH_TEST);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.uniform1f(uniforms.Pass,1);gl.drawArrays(gl.TRIANGLES,0,count);
-      const radius=Math.min(w,h)*.0048*zoom;
-      gl.uniform1f(uniforms.Pass,2);
-      for(let i=0;i<2;i++) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER,shadows[1-i].framebuffer);
-        gl.bindTexture(gl.TEXTURE_2D,shadows[i].texture);
-        gl.uniform2f(uniforms.Blur,i?0:radius/w,i?radius/h:0);
-        gl.drawArrays(gl.TRIANGLES,count,3);
+      // A change of ink, garment colour or grid does not change the silhouette.
+      // During small turns a blurred floor shadow can be shared by nearby frames.
+      const s=shadowCamera;
+      const angleTolerance=moving?.105:0;
+      if(!s || s.w!==w || s.h!==h || s.aspect!==canvas.width/canvas.height ||
+          s.zoom!==state.zoom || s.panX!==state.panX || s.panY!==state.panY || s.bodyWidth!==bodyWidth ||
+          Math.abs(s.yaw-state.yaw)+Math.abs(s.pitch-state.pitch)>angleTolerance ||
+          Math.abs(s.sway-state.sway)>(moving?.025:0)) {
+        gl.bindTexture(gl.TEXTURE_2D,textures[4]);gl.bindFramebuffer(gl.FRAMEBUFFER,shadows[0].framebuffer);
+        gl.disable(gl.DEPTH_TEST);gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.uniform1f(uniforms.Pass,1);gl.drawArrays(gl.TRIANGLES,0,count);
+        const radius=Math.min(w,h)*.0048*state.zoom;
+        gl.uniform1f(uniforms.Pass,2);
+        for(let i=0;i<2;i++) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER,shadows[1-i].framebuffer);
+          gl.bindTexture(gl.TEXTURE_2D,shadows[i].texture);
+          gl.uniform2f(uniforms.Blur,i?0:radius/w,i?radius/h:0);
+          gl.drawArrays(gl.TRIANGLES,count,3);
+        }
+        shadowCamera={w,h,aspect:canvas.width/canvas.height,zoom:state.zoom,panX:state.panX,panY:state.panY,
+          yaw:state.yaw,pitch:state.pitch,sway:state.sway,bodyWidth};
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindTexture(gl.TEXTURE_2D,shadows[0].texture);
-      gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);gl.viewport(0,0,canvas.width,canvas.height);
       gl.uniform1f(uniforms.Pass,3);gl.drawArrays(gl.TRIANGLES,count,3);
       gl.enable(gl.DEPTH_TEST);gl.uniform1f(uniforms.Pass,0);
     }
     return {
       atlasSize, upload,
-      draw(state,color,bodyWidth,poly) {
+      draw(state,color,bodyWidth,poly,moving) {
         const aspect=canvas.width/canvas.height;
         const scale=.84*Math.min(1,aspect/(.98*Math.min(1,bodyWidth)))*state.zoom;
         const sy=Math.sin(state.yaw),cy=Math.cos(state.yaw),sp=Math.sin(state.pitch),cp=Math.cos(state.pitch);
@@ -492,7 +505,7 @@
         gl.uniform3f(uniforms.Eye,sy*cp,sp,cy*cp);gl.uniform2f(uniforms.Scale,scale/aspect,scale);
         gl.uniform2f(uniforms.Pan,state.panX,state.panY);gl.uniform1f(uniforms.Sway,state.sway);
         gl.uniform1f(uniforms.BodyWidth,bodyWidth); gl.uniform1f(uniforms.Poly,poly?1:0);
-        gl.uniform3fv(uniforms.Color,color);drawShadow(state.zoom);gl.drawArrays(gl.TRIANGLES,0,count);
+        gl.uniform3fv(uniforms.Color,color);drawShadow(state,bodyWidth,moving);gl.drawArrays(gl.TRIANGLES,0,count);
       },
       destroy() {
         textures.forEach(texture=>gl.deleteTexture(texture));
@@ -601,16 +614,6 @@
     <output aria-label="Aproximação">100%</output><button type="button" data-factor="1.2" aria-label="Aproximar">+</button>
     <button type="button" data-reset>Reenquadrar</button></div></div>`;
     container.appendChild(pane);
-    const referenceLink=document.createElement('a');
-    referenceLink.className='sb-garment-credit';
-    referenceLink.href='https://www.pacdora.com/pt/mockup-detail/pocket-t-shirt-mockup-700040';
-    referenceLink.target='_blank';referenceLink.rel='noopener noreferrer';
-    referenceLink.textContent='Ver modelo 700040 na Pacdora ↗';
-    referenceLink.hidden=true;pane.querySelector('.sb-garment-tools').appendChild(referenceLink);
-    const credits=document.createElement('a');
-    credits.className='sb-garment-credit';credits.textContent='Créditos do modelo';
-    credits.href=new URL('CREDITOS.txt',assetRoot).href;credits.target='_blank';credits.rel='noopener';
-    credits.hidden=true;pane.querySelector('.sb-garment-tools').appendChild(credits);
     const canvas=pane.querySelector('canvas'), message=pane.querySelector('.sb-garment-message');
     const controls=pane.querySelector('.sb-garment-tools'), readout=pane.querySelector('output');
     const angleGroup=pane.querySelector('.sb-garment-angles');
@@ -622,6 +625,7 @@
     const cache=new Map(), pointers=new Map(), removers=[];
     const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
     let tool='rotate',vx=0,vy=0,coasting=false,motionTime=0,lastDrag=0;
+    let navigationUntil=0,settleTimer=0,previousMotionFrame=0,motionScale=1;
     let gpu, gl, activeModel, destroyed=false, frame=0, revision=0, renderVersion=0, lastSide, scene, uploadedScene;
     let pending=Promise.resolve(), weavePending=Promise.resolve();
     const listen=(el,name,callback,options)=>{
@@ -634,11 +638,22 @@
       controls.hidden=Boolean(text);
     }
     function draw(timestamp) {
-      frame=0;
+      if(timestamp!==undefined) frame=0;
       if(!gpu || !scene || destroyed) return;
       const box=canvas.getBoundingClientRect();
       if(box.width<1 || box.height<1) return;
-      const ratio=Math.min(window.devicePixelRatio||1,2,1800/Math.max(box.width,box.height));
+      const moving=timestamp!==undefined && (coasting || state.sway!==0 || timestamp<navigationUntil);
+      let ratio=Math.min(window.devicePixelRatio||1,2,1800/Math.max(box.width,box.height));
+      if(moving) {
+        // Reduce fill cost on high-density displays and when consecutive
+        // interactive frames exceed the budget. Resting views and PNGs use
+        // the original full-resolution geometry, texture and drawing buffer.
+        if(previousMotionFrame && timestamp-previousMotionFrame>35) motionScale=Math.max(.59,motionScale*.84);
+        previousMotionFrame=timestamp;
+        ratio=Math.min(ratio,1.45,1250/Math.max(box.width,box.height))*motionScale;
+      } else if(!pointers.size) {
+        previousMotionFrame=0;motionScale=1;
+      }
       const width=Math.max(1,Math.round(box.width*ratio)), height=Math.max(1,Math.round(box.height*ratio));
       if(canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
       if(timestamp && (coasting || state.sway || pointers.size && lastDrag)) {
@@ -656,10 +671,15 @@
         if(Math.abs(state.sway)<.0003 && !swayTarget) state.sway=0;
         if(coasting || state.sway) queue();
       }
-      gpu.draw(state,scene.color,scene.bodyWidth,scene.poly);
+      gpu.draw(state,scene.color,scene.bodyWidth,scene.poly,moving);
     }
     function queue() {
       if(!frame&&!destroyed) frame=requestAnimationFrame(draw);
+    }
+    function markNavigation() {
+      navigationUntil=performance.now()+150;
+      clearTimeout(settleTimer);
+      settleTimer=setTimeout(queue,160);
     }
     function selection() {
       buttons.forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.face===state.face)));
@@ -705,8 +725,6 @@
       gpu?.destroy();
       gpu=graphics(canvas,gl,geometry,models[type]);
       const target=gpu;activeModel=type;uploadedScene=null;
-      referenceLink.hidden=type!=='short';
-      credits.hidden=!models[type].credit;
       const name={short:'Camiseta regular de manga curta',long:'Camiseta de manga longa',jacket:'Moletom com capuz'}[type];
       pane.setAttribute('aria-label',name+' de referência em 3D');
       setTool(tool);
@@ -714,10 +732,14 @@
         if(!file) return;
         const image=await loadImage(new URL(file,assetRoot).href);
         if(destroyed || target!==gpu) return;
-        const swatch=document.createElement('canvas');
-        swatch.width=swatch.height=Math.min(gpu.atlasSize,2**Math.ceil(Math.log2(Math.max(image.naturalWidth,image.naturalHeight))));
-        swatch.getContext('2d').drawImage(image,0,0,swatch.width,swatch.height);
-        gpu.upload(unit,swatch);queue();
+        const pot=n=>Math.min(gpu.atlasSize,2**Math.floor(Math.log2(n)));
+        const width=pot(image.naturalWidth),height=pot(image.naturalHeight);
+        if(width===image.naturalWidth && height===image.naturalHeight) gpu.upload(unit,image);
+        else {
+          const swatch=document.createElement('canvas');swatch.width=width;swatch.height=height;
+          swatch.getContext('2d').drawImage(image,0,0,width,height);gpu.upload(unit,swatch);
+        }
+        queue();
       })).then(()=>null,error=>error);
       queue();
     }
@@ -786,6 +808,8 @@
     listen(canvas,'pointermove',event=>{
       const previous=pointers.get(event.pointerId);if(!previous)return;
       const dx=event.clientX-previous[0],dy=event.clientY-previous[1];
+      if(!dx && !dy) return;
+      markNavigation();
       const other=pointers.size>1?[...pointers].find(([id])=>id!==event.pointerId)?.[1]:null;
       if(other) {
         const distance=Math.hypot(previous[0]-other[0],previous[1]-other[1]);
@@ -812,17 +836,19 @@
       vx*=release;vy*=release;
       coasting=name==='pointerup' && !pointers.size && now-lastDrag<300 && Math.abs(vx)+Math.abs(vy)>.0007 && !reducedMotion.matches;
       if(!coasting){vx=0;vy=0;}
-      motionTime=now;queue();
+      motionTime=now;if(!pointers.size) navigationUntil=0;queue();
     });
     listen(canvas,'wheel',event=>{
       event.preventDefault();const unit=event.deltaMode===1?16:event.deltaMode===2?canvas.clientHeight:1;
+      markNavigation();
       zoomBy(Math.exp(-clamp(event.deltaY*unit,-200,200)*.0024),event.clientX,event.clientY);
     },{passive:false});
     listen(canvas,'keydown',event=>{
       const moving=tool==='pan' || event.shiftKey;
       const actions={ArrowLeft:()=>moving?pan(-24,0):turn(-.19,0),ArrowRight:()=>moving?pan(24,0):turn(.19,0),ArrowUp:()=>moving?pan(0,-24):turn(0,.13),ArrowDown:()=>moving?pan(0,24):turn(0,-.13),
         '+':()=>zoomBy(1.15),'=':()=>zoomBy(1.15),'-':()=>zoomBy(1/1.15),Home:reset};
-      if(!actions[event.key])return;event.preventDefault();event.stopPropagation();stopMotion();actions[event.key]();
+      if(!actions[event.key])return;event.preventDefault();event.stopPropagation();stopMotion();
+      if(event.repeat) markNavigation();actions[event.key]();
     });
     listen(canvas,'webglcontextlost',event=>{
       event.preventDefault();gpu=null;activeModel=null;uploadedScene=null;++revision;
@@ -833,7 +859,7 @@
       update(options) {pending=update(options);return pending;},
       setView,zoomBy,reset,exportBlob,
       destroy() {
-        destroyed=true;++revision;cancelAnimationFrame(frame);resize.disconnect();
+        destroyed=true;++revision;cancelAnimationFrame(frame);clearTimeout(settleTimer);resize.disconnect();
         removers.forEach(remove=>remove());cache.clear();gpu?.destroy();
         gl?.getExtension('WEBGL_lose_context')?.loseContext();pane.remove();
       }

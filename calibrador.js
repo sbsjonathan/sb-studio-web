@@ -17,6 +17,8 @@
   const {envelope, transform} = window.SBCalibrationTransform;
   let pkg, model = 'male', side = 'front', garment = 'short', scope = 'base';
   let mode = 'flat', orbit = null, leaving = false, draftTimer, ready = false, draftFailed = false;
+  let libraryRevision = null;
+  let previewFabric = '';
   let selected = new Set(), isolated = null, multi = false;
   let scene = null, viewToken = 0, paintFrame = 0, drag = null, camera;
   let dirty = false, busy = false, revision = 0, stateId = 0, savedStateId = 0;
@@ -105,7 +107,7 @@
     if(!ready) return Promise.resolve();
     const name=pkg.name;
     const draftPkg=name.trim()?pkg:{...pkg,name:'Nova estampa'};
-    return window.SBMockupDraft.save({pkg:draftPkg,name,side,garment,model,mode,selected:[...selected],dirty}).catch(()=>{
+    return window.SBMockupDraft.save({pkg:draftPkg,name,side,garment,model,mode,previewFabric,selected:[...selected],dirty,libraryRevision}).catch(()=>{
       if(!draftFailed) saveNotice('Rascunho local indisponível. Use Salvar edição para guardar seu trabalho.');
       draftFailed=true;
     });
@@ -354,7 +356,8 @@
     const layers = mode==='photo' && physical()
       ? [photoFace,'leftSleeve','rightSleeve'].flatMap(surface => surface===side ? visibleLayers() : api.getLayers(pkg,model,surface,garment))
       : visibleLayers();
-    return {grid, garment, ink:'original', layers};
+    const fabric=previewFabric || (mode==='photo' ? 'black' : '');
+    return {grid,garment,fabric,ink:'original',layers};
   }
   function queuePaint() {
     if (!scene || paintFrame) return;
@@ -363,7 +366,7 @@
       const target = scene;
       if (!target) return;
       try {
-        if(mode==='orbit' && orbit) await orbit.update({pkg,garment,side,grid});
+        if(mode==='orbit' && orbit) await orbit.update({pkg,garment,side,grid,color:previewFabric || 'white'});
         else await target.set(drawing());
         if (target === scene) showSelection();
       } catch (error) { if (target === scene) feedback(error.message, true); }
@@ -380,17 +383,18 @@
     refreshPanel();
     try {
       if(mode!=='photo') {
+        const mountingFabric=previewFabric;
         const drawingSurface=document.createElementNS('http://www.w3.org/2000/svg','svg');
         drawingSurface.id='preview';drawingSurface.setAttribute('aria-label','Plano de aplicação em centímetros · '+faces[side]);
         const fresh=window.SBFlatEditor.mount(drawingSurface,{side,garment,panel:panelSize()});
         if(mode==='orbit') {
           orbit ||= window.SBGarment3D.mount($('orbit-stage'),{onFallback:()=>setMode('flat')});
-          await orbit.update({pkg,garment,side,grid});
+          await orbit.update({pkg,garment,side,grid,color:previewFabric || 'white'});
         } else await fresh.set(drawing());
         if(ticket!==viewToken) return;
         $('preview').replaceWith(drawingSurface);scene=fresh;
         $('stage').setAttribute('aria-busy','false');display($('load'),false);
-        refreshPanel();return;
+        refreshPanel();if(mountingFabric!==previewFabric) queuePaint();return;
       }
       const photoFace=side==='back' ? 'back' : 'front';
       await window.SB_PREPARE_MEDIA(model, photoFace, garment);
@@ -676,7 +680,7 @@
     try {
       const next = await api.read(file);
       if (!await confirmReplace()) { feedback(''); return; }
-      pkg = next; resetHistory();
+      pkg = next; libraryRevision = null; resetHistory();
       side = Object.keys(faces).find(face=>pkg.sides[face]?.length)||'front';
       mode=physical()?'flat':'photo';
       if(physical()) {garment=pkg.reference.garment;$('garment').value=garment;}
@@ -797,6 +801,13 @@
       $('selection-status').textContent = caption + ' elementos';
     };
     $('group-name').onkeydown = e => { if (e.key==='Enter') e.target.blur(); };
+    const fabricSelect=$('preview-fabric'),fabricPicker=$('preview-fabric-picker');
+    fabricSelect.value=previewFabric;fabricPicker.dataset.fabric=previewFabric;
+    fabricSelect.onchange=()=>{
+      previewFabric=fabricSelect.value;
+      fabricPicker.dataset.fabric=previewFabric;
+      queuePaint();scheduleDraft();
+    };
     $('grid').onclick = () => { grid = !grid; remember(gridKey,grid); syncGrid(); queuePaint(); };
     $('snap-grid').onchange = e => { snap = e.target.checked; remember(snapKey,snap); };
     window.SBFullscreen.bind(document.querySelector('.scene'), $('fullscreen'));
@@ -819,10 +830,14 @@
       setBusy(true);
       try {
         const normalized=await api.normalize(pkg);
-        const {meta,temporary}=await window.SBPackageLibrary.store(normalized);
+        const {meta,revision,temporary}=await window.SBPackageLibrary.store(normalized);
         if(temporary) {saveNotice('Este navegador não conseguiu guardar o projeto. Use Salvar edição e abra o arquivo no SB STUDIO.',true);return;}
+        libraryRevision=revision;
         await saveDraft();leaving=true;
-        location.assign('index.html?projeto='+encodeURIComponent(meta.id));
+        const query=new URLSearchParams({projeto:meta.id,lado:side==='back'?'back':'front'});
+        if(mode==='photo') query.set('modelo',model);
+        if(!physical()) query.set('peca',garment);
+        location.assign('index.html?'+query);
       } catch(error) {saveNotice(error.message,true);}
       finally{setBusy(false);}
     };
@@ -933,6 +948,40 @@
   pkg = api.create('Nova estampa'); $('package-name').value = pkg.name;
   for (const item of window.SB_MODELS) $('model').add(new Option(item.name, item.id));
   $('model').value = model;
+
+  async function openStudioProject(query) {
+    const id=query.get('projeto');
+    if(!id) return false;
+    try {
+      const record=await window.SBPackageLibrary.get(id);
+      const current=id==='pkg-'+pkg.id && libraryRevision===record.revision;
+      if(!current) {
+        const next=await api.normalize(record.pkg);
+        if(!await confirmReplace()) {feedback('Rascunho mantido no Mockup SB.');return false;}
+        pkg=next; resetHistory(); scope='base'; selected.clear();
+        mode=physical()?'flat':'photo';
+        garment=pkg.reference?.garment || 'short';
+        side=Object.keys(faces).find(face=>pkg.sides[face]?.length) || 'front';
+        libraryRevision=record.revision;
+      }
+      const face=query.get('lado'), pose=query.get('modelo'), cut=query.get('peca');
+      if(Object.hasOwn(faces,face) && side!==face) {side=face;selected.clear();}
+      if(window.SB_MODELS.some(item=>item.id===pose)) model=pose;
+      if(!physical() && ['short','long','jacket'].includes(cut)) garment=cut;
+      $('package-name').value=pkg.name; $('garment').value=garment; $('model').value=model;
+      feedback('Projeto do SB STUDIO aberto para posicionamento.');
+      return true;
+    } catch(error) {
+      feedback('Não foi possível abrir esse projeto do SB STUDIO. Você pode abrir o arquivo .sbestampa.',true);
+      return false;
+    } finally {
+      // A refresh should restore the current draft, including any project opened later.
+      const url=new URL(location.href);
+      for(const name of ['projeto','lado','modelo','peca']) url.searchParams.delete(name);
+      try {history.replaceState(history.state,'',url.href);} catch {}
+    }
+  }
+
   async function start() {
     setBusy(true);
     try {
@@ -945,14 +994,17 @@
         side=draft.side==='back'?'back':'front';
         mode=physical() && ['flat','photo','orbit'].includes(draft.mode)?draft.mode:physical()?'flat':'photo';
         selected=new Set((draft.selected||[]).filter(id=>baseLayers().some(layer=>layer.id===id)));
+        previewFabric=['black','white','blue','red'].includes(draft.previewFabric) ? draft.previewFabric : '';
+        libraryRevision=draft.libraryRevision || null;
         dirty=Boolean(draft.dirty);stateId=++revision;savedStateId=dirty?-1:stateId;
         $('package-name').value=pkg.name;$('garment').value=garment;$('model').value=model;
-        if(dirty) feedback('Rascunho recuperado neste navegador.');
       }
     } catch(error){feedback('O rascunho local está indisponível. Você pode abrir uma edição salva.',true);}
     const query = new URLSearchParams(location.search);
+    const opened=await openStudioProject(query);
     if (query.get('vista') === '3d' && physical() && window.SBGarment3D?.supports?.(garment)) mode = 'orbit';
     bind();bindUniformes();ready=true;setBusy(false);await loadView();
+    if(opened) await saveDraft();
     if(query.get('pasta')==='uniformes') $('uniformes-dialog').showModal();
   }
   start();

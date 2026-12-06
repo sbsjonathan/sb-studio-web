@@ -13,6 +13,7 @@
   <link rel="icon" href="assets/sb-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="calibrador.css?v=salvar">
   <link rel="stylesheet" href="garment-3d.css">
+  <link rel="license" href="assets/garment-3d/CREDITOS.txt" type="text/plain">
   <script defer src="media.js"></script>
   <script defer src="projection.js"></script>
   <script defer src="physical-projection.js"></script>
@@ -67,6 +68,11 @@
       <section class="scene" aria-label="Edição e visualização da peça">
         <div class="scene-toolbar"><div class="display-selector"><span>Visualização</span><div class="segmented" id="display-mode" role="group" aria-label="Modo de visualização"><button type="button" data-display="flat" aria-pressed="true">2D</button><button type="button" data-display="orbit" aria-pressed="false">3D</button><button type="button" data-display="photo" aria-pressed="false">Foto</button></div></div><label>Peça<select id="garment"><option value="short">Manga curta</option><option value="long">Manga longa</option><option value="jacket">Casaco</option></select></label><label id="model-label" hidden>Modelo<select id="model"></select></label></div>
         <div class="preview-tools">
+          <label class="preview-fabric-field">Cor da peça
+            <span class="preview-fabric-picker" id="preview-fabric-picker"><select id="preview-fabric">
+              <option value="">Padrão da vista</option><option value="black">Preta</option><option value="white">Branca</option><option value="blue">Azul</option><option value="red">Vermelha</option>
+            </select></span>
+          </label>
           <div class="grid-tools"><button type="button" id="grid" class="zoom" aria-pressed="true"><svg aria-hidden="true"><use href="#ico-grid"/></svg><span>Grade · 5 cm</span></button>
             <label id="snap-label"><input id="snap-grid" type="checkbox">Encaixar na grade</label></div>
           <div class="view-tools"><button type="button" id="pan-view" class="zoom" aria-pressed="false" title="Arraste a vista em qualquer direção"><svg aria-hidden="true"><use href="#ico-move"/></svg>Mover vista</button>

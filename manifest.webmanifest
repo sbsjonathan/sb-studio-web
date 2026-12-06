@@ -2,7 +2,7 @@
   "id": "./",
   "name": "SB STUDIO",
   "short_name": "SB STUDIO",
-  "description": "Estúdio para personalizar camisetas e estampas.",
+  "description": "Visualize nas fotos dos modelos as estampas posicionadas no Mockup SB.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

@@ -264,25 +264,29 @@ input:hover,select:hover {
   height:100%;
 }
 
+[data-fabric="black"] {--shirt-fill:#242529;--shirt-line:#53565c;--shirt-inner:#18191b;--shirt-band:#303136;--shirt-thread:#777a7e;--shirt-fold:#34363b;--shirt-grid:#d9dce0}
+[data-fabric="white"] {--shirt-fill:#f3f2ed;--shirt-line:#898b86;--shirt-inner:#d7d9d4;--shirt-band:#eaece7;--shirt-thread:#abadab;--shirt-fold:#dedfd9}
+[data-fabric="blue"] {--shirt-fill:#254d97;--shirt-line:#18396f;--shirt-inner:#183363;--shirt-band:#22478a;--shirt-thread:#7794bc;--shirt-fold:#214481;--shirt-grid:#e4ebf2}
+[data-fabric="red"] {--shirt-fill:#a62831;--shirt-line:#762129;--shirt-inner:#721923;--shirt-band:#98232d;--shirt-thread:#c98286;--shirt-fold:#92252e;--shirt-grid:#f5e4da}
 .flat-drawing {stroke:none;fill:none;font:21px "DM Sans",sans-serif;letter-spacing:0}
-.flat-drawing .flat-piece {stroke:#414743;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
-.flat-drawing .flat-shell,.flat-drawing .flat-hood,.flat-drawing .flat-pocket {fill:#dfe2dd}
-.flat-drawing .flat-inner {fill:#d1d5ce;stroke-width:1.6}
-.flat-drawing .flat-band {fill:#dde0d9;stroke-width:1.55}
+.flat-drawing .flat-piece {stroke:var(--shirt-line,#414743);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.flat-drawing .flat-shell,.flat-drawing .flat-hood,.flat-drawing .flat-pocket {fill:var(--shirt-fill,#dfe2dd)}
+.flat-drawing .flat-inner {fill:var(--shirt-inner,#d1d5ce);stroke-width:1.6}
+.flat-drawing .flat-band {fill:var(--shirt-band,#dde0d9);stroke-width:1.55}
 .flat-drawing .flat-hood,.flat-drawing .flat-pocket {stroke-width:1.65}
-.flat-drawing .flat-seam {fill:none;stroke:#59605a;stroke-width:1.65}
-.flat-drawing .flat-stitch {fill:none;stroke:#737a71;stroke-width:1.12;stroke-dasharray:3.3 3.2}
-.flat-drawing .flat-fold {fill:#a3a89e;stroke:none}
+.flat-drawing .flat-seam {fill:none;stroke:var(--shirt-line,#59605a);stroke-width:1.65}
+.flat-drawing .flat-stitch {fill:none;stroke:var(--shirt-thread,#737a71);stroke-width:1.12;stroke-dasharray:3.3 3.2}
+.flat-drawing .flat-fold {fill:var(--shirt-fold,#a3a89e);stroke:none}
 .flat-drawing .flat-collar-ribs,.flat-drawing .flat-cuff-ribs,
 .flat-drawing .flat-sweat-cuff-ribs,.flat-drawing .flat-hem-ribs {
-  fill:none;stroke:#aab0a5;stroke-linecap:butt;stroke-dasharray:.95 3.35
+  fill:none;stroke:var(--shirt-thread,#aab0a5);stroke-linecap:butt;stroke-dasharray:.95 3.35
 }
 .flat-drawing .flat-collar-ribs {stroke-width:11}
 .flat-drawing .flat-cuff-ribs {stroke-width:35}
 .flat-drawing .flat-sweat-cuff-ribs {stroke-width:39}
 .flat-drawing .flat-hem-ribs {stroke-width:42}
-.flat-drawing .flat-grid {fill:none;stroke:#6f847d;stroke-opacity:.36;stroke-width:1.4}
-.flat-drawing .flat-axis {fill:none;stroke:#51685e;stroke-dasharray:7 5;stroke-width:1.7}
+.flat-drawing .flat-grid {fill:none;stroke:var(--shirt-grid,#6f847d);stroke-opacity:.36;stroke-width:1.4}
+.flat-drawing .flat-axis {fill:none;stroke:var(--shirt-grid,#51685e);stroke-dasharray:7 5;stroke-width:1.7}
 .flat-drawing .flat-ruler path {fill:none;stroke:#8d8879;stroke-width:1.5}
 .flat-drawing .flat-ruler text {fill:#49483d;text-anchor:middle}
 .stage {touch-action:none}
@@ -932,6 +936,11 @@ dialog button {
 
 .display-selector {display:grid;align-content:start;gap:5px}
 .preview-tools,.grid-tools {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.preview-fabric-field {display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:.86rem;font-weight:550}
+.preview-fabric-picker {position:relative}
+.preview-fabric-picker::before {content:"";position:absolute;left:9px;top:50%;transform:translateY(-50%);width:13px;height:13px;border:1px solid #a7a398;border-radius:50%;background:var(--shirt-fill,linear-gradient(135deg,#f0efea 50%,#646463 50%));pointer-events:none}
+.preview-fabric-picker select {width:auto;min-height:36px;padding-left:30px}
+@media(pointer:coarse) {.preview-fabric-picker select {min-height:44px;font-size:16px}}
 .preview-tools {justify-content:space-between;padding:0 15px 10px}
 .preview-tools #snap-label {display:inline-flex;align-items:center;flex-direction:row;gap:6px;color:var(--text);font-size:.82rem;cursor:pointer}
 #snap-grid {accent-color:var(--accent);min-height:0;width:16px;height:16px;margin:0}

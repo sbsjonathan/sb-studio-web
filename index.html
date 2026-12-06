@@ -13,7 +13,7 @@
   <link rel="apple-touch-icon" href="assets/sb-apple-touch.png">
   <link rel="icon" href="assets/sb-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="garment-3d.css">
+  <link rel="stylesheet" href="view-fullscreen.css">
   <script defer src="catalog.js"></script>
   <script defer src="media.js"></script>
   <script defer src="projection.js"></script>
@@ -25,7 +25,6 @@
   <script defer src="studio-package.js"></script>
   <script defer src="package-library.js"></script>
   <script defer src="package-folder.js"></script>
-  <script defer src="garment-3d.js"></script>
   <script defer src="view-fullscreen.js"></script>
   <script defer src="view-camera.js"></script>
   <script defer src="app.js"></script>
@@ -65,20 +64,14 @@
     <div class="workbench">
       <div id="stage-home">
         <div class="studio-view-bar">
-          <div class="studio-dimensions" role="group" aria-label="Modo de visualização">
-            <button id="view-photo" type="button" aria-pressed="true">2D · Fotos</button>
-            <button id="view-orbit" type="button" aria-pressed="false">3D · Girar peça</button>
-          </div>
           <span id="studio-view-info"></span>
           <button type="button" id="studio-pan" class="studio-fullscreen" aria-pressed="false" title="Arraste para mover. Role ou faça pinça para ampliar.">Mover vista</button>
           <button type="button" id="expand" class="studio-fullscreen" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg><span>Tela cheia</span></button>
         </div>
-        <div id="studio-orbit" aria-label="Camiseta em três dimensões" hidden></div>
-        <section class="stage" id="stage" aria-label="Prévia da camiseta no manequim">
-          <div class="photo-camera"><div class="plate-shell"><canvas id="mockup" width="1536" height="1024" role="img" aria-label="Camiseta personalizada em um manequim"></canvas><div class="layer-guides" id="guides" aria-hidden="true"></div></div></div>
+        <section class="stage" id="stage" tabindex="0" aria-label="Prévia da camiseta no manequim">
+          <div class="photo-camera"><div class="plate-shell"><canvas id="mockup" width="1536" height="1024" role="img" aria-label="Camiseta personalizada em um manequim"></canvas></div></div>
           <div class="stage-shade"></div>
           <div class="view-switch" id="sides" role="group" aria-label="Vista da camiseta"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
-          <button class="quick-position" id="quick-position" type="button" aria-pressed="false">Mover estampa</button>
           <div class="model-caption"><p id="stage-kicker">ESTAMPA</p><h2 id="stage-name">iPhone &amp; Reparo</h2><small id="empty-side" hidden></small></div>
           <div class="stage-pager" role="group" aria-label="Modelos e ângulos">
             <button id="prev" type="button" title="Modelo anterior" aria-label="Modelo anterior"><svg class="ico"><use href="#i-left"/></svg></button>
@@ -89,7 +82,6 @@
       </div>
       <aside class="config" aria-labelledby="config-heading">
         <div class="config-head"><span class="tool-icon"><svg class="ico"><use href="#i-tune"/></svg></span><h2 id="config-heading">Personalização</h2></div>
-        <div class="panel-tabs" role="group" aria-label="Ferramentas"><button type="button" id="appearance-tab" aria-controls="appearance" aria-pressed="true">Aparência</button><button type="button" id="position-tab" aria-controls="position" aria-pressed="false">Posição</button></div>
         <div class="config-main" id="appearance">
           <fieldset class="control-group material-group">
             <legend>Tecido</legend><button type="button" id="show-swatches" class="swatch-link">Ver textura</button>
@@ -100,26 +92,15 @@
           </fieldset>
           <fieldset class="control-group"><legend>Cor da camiseta</legend><div class="fabric-options" id="fabrics"></div></fieldset>
           <fieldset class="control-group inks"><legend>Cor da estampa</legend><span class="value-label" id="ink-name"></span><div class="ink-options" id="inks"></div></fieldset>
-          <div class="control-group size-group"><label for="size">Tamanho da estampa</label><output class="value-label" id="size-value" for="size">100%</output><input id="size" type="range" min="5" max="180" step="1" value="100"></div>
         </div>
-        <div id="position" class="position-panel" hidden>
-          <div class="part-heading"><h3>Elementos</h3><button id="all-parts" type="button">Selecionar todos</button></div>
-          <div id="parts" class="part-list" role="group" aria-label="Elementos selecionados"></div>
-          <p class="edit-hint">Selecione um ou mais elementos e arraste na camiseta.</p>
-          <button type="button" class="photo-fit" id="photo-fit" hidden>Usar posição da foto</button>
-          <label class="pos-label" for="anchor">Encaixar seleção</label>
-          <select id="anchor"><option value="">Escolher posição…</option><option value="left">Peito esquerdo</option><option value="center">Centro</option><option value="right">Peito direito</option><option value="hemLeft">Barra esquerda</option><option value="hemRight">Barra direita</option></select>
-          <div class="control-group size-group"><label for="part-size">Tamanho da seleção</label><output class="value-label" id="part-size-value" for="part-size">100%</output><input id="part-size" type="range" min="5" max="180" value="100" step="1"></div>
-          <div class="nudge"><span>Ajuste fino</span><div id="nudge"><button type="button" data-nudge="left" aria-label="Mover à esquerda">←</button><button type="button" data-nudge="up" aria-label="Mover para cima">↑</button><button type="button" data-nudge="down" aria-label="Mover para baixo">↓</button><button type="button" data-nudge="right" aria-label="Mover à direita">→</button></div></div>
-        </div>
-        <button class="reset" id="reset" type="button"><svg class="ico"><use href="#i-reset"/></svg>Restaurar padrão</button>
+        <button class="reset" id="reset" type="button"><svg class="ico"><use href="#i-reset"/></svg>Restaurar aparência</button>
       </aside>
     </div>
     <section class="library" id="biblioteca" aria-labelledby="library-heading">
       <div class="library-head">
         <div class="library-title"><h2 id="library-heading">Estampas</h2><span id="art-count" class="count"></span></div>
         <div class="library-tools">
-          <a href="./calibrador.html" class="calibrate-link">Mockup SB</a>
+          <a id="edit-project" href="./calibrador.html" class="calibrate-link">Mockup SB</a>
           <button type="button" id="import-art">Abrir arquivo</button>
           <button type="button" id="import-folder">Abrir pasta</button>
           <button type="button" id="refresh-folder" hidden>Reler pasta</button>

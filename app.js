@@ -22,7 +22,7 @@
   const models = window.SB_MODELS;
   const garments = {short:'Manga curta',long:'Manga longa',jacket:'Casaco'};
   const materials = {cotton:'Algodão',polyester:'Poliéster'};
-  const base = {print:'frase',fabric:'black',ink:'#f5f1ea',model:'male',side:'front',garment:'short',material:'cotton',shortMaterial:'cotton'};
+  const base = {print:'frase',fabric:'black',ink:'#f5f1ea',model:'female',side:'front',garment:'short',material:'cotton',shortMaterial:'cotton'};
   const storageKey = 'sb-studio-uniformes-v2';
   const state = {...base};
   const preset = () => models.find(item=>item.id===state.model);
@@ -31,9 +31,7 @@
   let renderer, pendingPresentation, renderRequest=0, plateRequest=0, scheduled=false, toastTimer, exporting=false;
   let swipeUntil=0, legacyScale=1, savedLayouts={}, choices={};
   let wantedPrint, activePackage;
-  let orbit=null, orbitTask=Promise.resolve(), orbitSerial=0, orbitVisible=false;
-  const orbitSnapshots = new Map();
-  const catalogReference=window.SBPackage.create().reference;
+  let photoLayers=[];
   const icon = name => '<svg class="ico" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   const colorValid = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
   const hasPrint = id => catalog.some(item=>item.id===id);
@@ -54,10 +52,9 @@
     if(saved.choices && typeof saved.choices==='object') choices=saved.choices;
     if(!raw && Number.isInteger(saved.size)) legacyScale=Math.min(130,Math.max(60,saved.size))/100;
   } catch {}
-  const photoCamera=window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'),{onStart:()=>{editor.drag=null;}});
-  const editor=new window.GarmentEditor(savedLayouts,()=>{persist();queuePaint();});
+  window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'));
   function persist(){
-    try {localStorage.setItem(storageKey,JSON.stringify({...state,layouts:editor.saved,choices}));} catch {}
+    try {localStorage.setItem(storageKey,JSON.stringify({...state,layouts:savedLayouts,choices}));} catch {}
   }
   function queuePaint(){
     ++renderRequest;
@@ -138,13 +135,13 @@
     }
   }
   function refreshControls() {
-    const orbitAvailable=window.SBGarment3D?.supports(state.garment);
-    if(!orbitAvailable && orbitVisible) showOrbit(false);
-    $('view-orbit').disabled=!orbitAvailable;
-    $('model-select').disabled=orbitVisible;
-    const ref=activePackage?.id===state.print ? activePackage.pkg.reference : null;
-    $('studio-view-info').textContent=!orbitAvailable ? 'Este corte tem prévia fotográfica em 2D.' :
-      ref ? 'M · '+ref.widthCm.toLocaleString('pt-BR')+' × '+ref.lengthCm.toLocaleString('pt-BR')+' cm' : '';
+    const record=activePackage?.id===state.print ? activePackage : null;
+    const ref=record?.pkg.reference;
+    $('studio-view-info').textContent=ref ? ref.size+' · '+ref.widthCm.toLocaleString('pt-BR')+' × '+ref.lengthCm.toLocaleString('pt-BR')+' cm' : '';
+    const editLink=$('edit-project');
+    const editQuery=new URLSearchParams({projeto:state.print,lado:state.side,modelo:state.model,peca:state.garment});
+    editLink.href=record ? './calibrador.html?'+editQuery : './calibrador.html';
+    editLink.textContent=record ? 'Editar no Mockup SB' : 'Mockup SB';
     for (const b of $('fabrics').children) b.setAttribute('aria-pressed',b.dataset.fabric === state.fabric);
     for (const b of $('inks').querySelectorAll('button')) b.setAttribute('aria-pressed',b.dataset.ink === state.ink);
     const ink = inks.find(item => item.id === state.ink);
@@ -186,74 +183,13 @@
     $('toast').classList.add('open');
     toastTimer = setTimeout(() => $('toast').classList.remove('open'),2600);
   }
-  function orbitLayout() {
-    const record=activePackage?.id===state.print ? activePackage : null;
-    const pkg=record?.pkg, reference=pkg?.reference || catalogReference;
-    const layers={}, opposite=state.side==='front'?'back':'front';
-    const mapOld=(layers,side)=>layers.map(part=>renderer.toPanel?.(part,reference,side,state.model) || part);
-    const keyFor=(side,print)=>[state.model,state.garment,side,print,record?.revision || ''].join('/');
-    layers[state.side]=pkg?.version===2 ? editor.layers : mapOld(editor.layers,state.side);
-    if(pkg?.version!==2){
-      const key=keyFor(state.side,state.print);
-      orbitSnapshots.delete(key);
-      orbitSnapshots.set(key,layers[state.side]);
-      if(orbitSnapshots.size>12) orbitSnapshots.delete(orbitSnapshots.keys().next().value);
-    }
-    if(pkg) {
-      for(const side of [opposite,'leftSleeve','rightSleeve']){
-        const base=window.SBPackage.getLayers(pkg,state.model,side,state.garment);
-        if(pkg.version===2){
-          const key=['package',record.id,record.revision,state.model,side,state.garment].join('/');
-          const edits=new Map((editor.saved[key]||[]).map(p=>[p.id,p]));
-          layers[side]=base.map(p=>({...p,...edits.get(p.id)}));
-        }else layers[side]=orbitSnapshots.get(keyFor(side,state.print)) || mapOld(base,side);
-      }
-    } else {
-      const print=choices[layoutBody()+'/'+opposite] || state.print;
-      const stored=editor.saved[['design',opposite,print].join('/')]?.parts || [];
-      const edits=new Map(stored.map(p=>[p.id,p]));
-      const parts=(window.SB_PARTS[print] || []).map(p=>({...p,...edits.get(p.id)}));
-      layers[opposite]=orbitSnapshots.get(keyFor(opposite,print)) || mapOld(parts,opposite);
-      layers.leftSleeve=[]; layers.rightSleeve=[];
-    }
-    return {pkg,reference,layers,garment:state.garment,side:state.side,material:effectiveMaterial(),
-      color:state.fabric,ink:state.ink};
-  }
-  function syncOrbit() {
-    if(!orbitVisible || !renderer || $('stage').dataset.state!=='ready') return;
-    const serial=++orbitSerial;
-    try {
-      orbit ||= window.SBGarment3D.mount($('studio-orbit'),{onFallback:()=>showOrbit(false)});
-      orbitTask=Promise.resolve(orbit.update(orbitLayout())).catch(error=>{
-        if(serial===orbitSerial && orbitVisible){showOrbit(false);toast(error.message || 'Abrindo a vista 2D.');}
-      });
-    } catch(error) {showOrbit(false);toast(error.message || 'Abrindo a vista 2D.');}
-  }
-  function showOrbit(yes) {
-    orbitVisible=Boolean(yes && window.SBGarment3D?.supports(state.garment));
-    $('view-photo').setAttribute('aria-pressed',String(!orbitVisible));
-    $('view-orbit').setAttribute('aria-pressed',String(orbitVisible));
-    if(orbitVisible && editor.editing) editor.setMode(false);
-    $('model-select').disabled=orbitVisible;
-    $('studio-orbit').hidden=!orbitVisible;
-    $('studio-pan').hidden=orbitVisible;
-    $('stage').hidden=orbitVisible;
-    if(orbitVisible) syncOrbit();
-    else {++orbitSerial;orbit?.destroy();orbit=null;}
-  }
-  $('view-photo').onclick=()=>showOrbit(false);
-  $('view-orbit').onclick=()=>showOrbit(true);
   async function paint() {
     scheduled=false;
     if(!renderer) return;
     const request=++renderRequest;
     const target=renderer;
     try {
-      const pkg = activePackage?.id === state.print ? activePackage.pkg : null;
-      const sleeves = pkg?.reference ? ['leftSleeve','rightSleeve'].flatMap(side =>
-        window.SBPackage.getLayers(pkg,state.model,side,state.garment)) : [];
-      const visibleLayers = [...editor.layers,...sleeves];
-      await target.set({fabric:state.fabric,garment:state.garment,material:effectiveMaterial(),ink:state.ink,layers:visibleLayers});
+      await target.set({fabric:state.fabric,garment:state.garment,material:effectiveMaterial(),ink:state.ink,layers:photoLayers});
       if(request!==renderRequest || target!==renderer) return;
       if(pendingPresentation){
         const {canvas,background,caption}=pendingPresentation;
@@ -268,11 +204,10 @@
       const cloth=fabrics.find(item=>item.id===state.fabric).name.toLowerCase();
       $('mockup').setAttribute('aria-label',preset().name+', '+garments[state.garment]+', '+materials[effectiveMaterial()]+', cor '+cloth+', '+(state.side==='back'?'costas':'frente')+', estampa '+art+'.');
       $('stage-name').textContent=art;
-      $('empty-side').hidden=visibleLayers.length>0;
-      $('empty-side').textContent=visibleLayers.length?'':state.side==='front'?'Sem elementos na frente.':'Sem elementos nas costas.';
+      $('empty-side').hidden=photoLayers.length>0;
+      $('empty-side').textContent=photoLayers.length?'':state.side==='front'?'Sem elementos na frente.':'Sem elementos nas costas.';
       $('stage').dataset.state='ready';
       refreshControls();
-      syncOrbit();
       $('export').disabled=exporting;
     } catch(error) {
       if(request!==renderRequest) return;
@@ -294,8 +229,6 @@
     renderer=null;
     pendingPresentation=null;
     scheduled=false;
-    editor.renderer=null;
-    editor.drag=null;
     $('stage').dataset.state='loading';
     $('export').disabled=true;
     try {
@@ -311,7 +244,6 @@
       if(ticket!==plateRequest) return;
       renderer=fresh;
       activePackage=record;
-      editor.photoPlacements=state.garment==='short' ? plate.photoPlacements : null;
       pendingPresentation={canvas,background:plate.background || plate.src,caption:plate.referenceBack ? 'Costas · referência de estúdio' : preset().caption};
       activateArt(legacyScale);
       legacyScale=1;
@@ -324,23 +256,21 @@
     }
   }
   function activateArt(initialScale=1){
-    let calibration=null;
-    if(activePackage?.id===state.print){
-      const {pkg,id,revision}=activePackage;
-      calibration={
-        key:['package',id,revision,state.model,state.side,state.garment].join('/'),
-        layers:window.SBPackage.getLayers(pkg,state.model,state.side,state.garment)
-      };
+    const pkg=activePackage?.id===state.print ? activePackage.pkg : null;
+    renderer.setReference(pkg?.reference || null,state.side,state.model);
+    if(pkg) {
+      const faces=pkg.reference ? [state.side,'leftSleeve','rightSleeve'] : [state.side];
+      photoLayers=faces.flatMap(face=>window.SBPackage.getLayers(pkg,state.model,face,state.garment));
+    } else {
+      photoLayers=window.SBCatalogPhoto.layers(renderer,layoutBody(),state.side,state.print,savedLayouts,initialScale);
     }
-    renderer.setReference(calibration ? activePackage.pkg.reference : null,state.side,state.model);
-    editor.activate(renderer,layoutBody(),state.side,state.print,initialScale,calibration);
   }
   function switchView(patch){
     const oldKey=layoutBody()+'/'+state.side;
     choices[oldKey]=state.print;
     Object.assign(state,patch);
     if(patch.garment) state.material=patch.garment==='short' ? state.shortMaterial : 'cotton';
-    // Changing camera or garment keeps the selected artwork. Front and back remain independently editable.
+    // Changing camera or garment keeps the selected artwork. Front and back can use different catalog prints.
     const id=patch.side && !state.print.startsWith('pkg-') && choices[layoutBody()+'/'+state.side];
     if(hasPrint(id)) state.print=id;
     refreshControls();
@@ -380,7 +310,7 @@
   function enableSwipe(surface) {
     let origin = null;
     surface.addEventListener('pointerdown', event => {
-      if (event.defaultPrevented || !event.isPrimary || event.button !== 0 || event.target.closest('.stage-action,.stage-pager,.view-switch,.quick-position') || (surface===stage && editor.editing)) return;
+      if (event.defaultPrevented || !event.isPrimary || event.button !== 0 || (surface===stage && event.target.closest('button,a,input,select'))) return;
       origin = {id:event.pointerId,x:event.clientX,y:event.clientY};
     });
     surface.addEventListener('pointermove',event => {
@@ -408,31 +338,18 @@
   $('counter').addEventListener('click',() => stepModel(1));
   $('reset').addEventListener('click',() => {
     if(!renderer) return;
-    delete editor.saved[editor.key];
-    if(editor.designKey) delete editor.saved[editor.designKey];
-    activateArt();
-    if(editor.designKey) editor.remember();
     change({fabric:base.fabric,ink:state.print.startsWith('pkg-')?'original':base.ink,material:base.material,shortMaterial:state.garment==='short'?base.material:state.shortMaterial});
-    toast('Cores e posição desta estampa restauradas');
+    toast('Cores e tecido restaurados');
   });
   document.addEventListener('keydown',event=>{
-    if(orbitVisible && event.target.closest('#studio-orbit')) return;
-    if($('swatches').open) return;
+    if(event.defaultPrevented || $('swatches').open) return;
     if(event.altKey || event.metaKey || event.ctrlKey || ['INPUT','SELECT','TEXTAREA'].includes(event.target.tagName)) return;
-    const dir={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'}[event.key];
-    if(!dir) return;
-    if((editor.editing || event.target===stage) && !event.target.closest('#cards')){
-      event.preventDefault();
-      editor.nudge(dir,event.shiftKey ? .025 : .004);
-    } else if(dir==='left' || dir==='right') {
-      event.preventDefault();
-      (event.target.closest('#cards') ? stepArt : stepModel)(dir==='left'?-1:1);
-      if(event.target.closest('#cards')) $('cards').querySelector('[aria-pressed=true]').focus({preventScroll:true});
-    }
+    if(event.key!=='ArrowLeft' && event.key!=='ArrowRight') return;
+    event.preventDefault();
+    const inCards=event.target.closest('#cards');
+    (inCards ? stepArt : stepModel)(event.key==='ArrowLeft'?-1:1);
+    if(inCards) $('cards').querySelector('[aria-pressed=true]').focus({preventScroll:true});
   });
-  $('quick-position').onclick=()=>{photoCamera.setHand(false);editor.setMode(!editor.editing);};
-  $('appearance-tab').onclick=()=>editor.setMode(false);
-  $('position-tab').onclick=()=>{if(orbitVisible) showOrbit(false);photoCamera.setHand(false);editor.setMode(true);};
   for(const b of $('sides').children) b.onclick=()=>{if(state.side!==b.dataset.side) switchView({side:b.dataset.side});};
   const narrow = matchMedia('(max-width:760px)');
   function placeLibrary() {
@@ -447,11 +364,9 @@
     $('export').disabled = true;
     try {
       if (scheduled) await paint();
-      if(orbitVisible) await orbitTask;
-      const in3d=orbitVisible && orbit;
-      const blob = in3d ? await orbit.exportBlob() : await renderer.exportBlob();
+      const blob=await renderer.exportBlob();
       const garmentSlug={short:'manga-curta',long:'manga-longa',jacket:'casaco'}[state.garment];
-      const filename=['SB-STUDIO',state.print,in3d?'3D':preset().file,garmentSlug,effectiveMaterial()==='cotton'?'algodao':'poliester',...(in3d?[]:[state.side==='back'?'costas':'frente'])].join('-')+'.png';
+      const filename=['SB-STUDIO',state.print,preset().file,garmentSlug,effectiveMaterial()==='cotton'?'algodao':'poliester',state.side==='back'?'costas':'frente'].join('-')+'.png';
       const file=new File([blob],filename,{type:'image/png'});
       if(navigator.maxTouchPoints>0 && navigator.canShare?.({files:[file]})){
         try {await navigator.share({files:[file],title:'SB STUDIO'});return;}
@@ -492,9 +407,6 @@
           const oldIndex=catalog.findIndex(item=>item.id===meta.id);
           if(oldIndex<0) catalog.push(meta); else catalog[oldIndex]=meta;
           if(activePackage?.id===meta.id) activePackage=null;
-          for(const key of Object.keys(editor.saved)){
-            if(key.startsWith('package/'+meta.id+'/')) delete editor.saved[key];
-          }
           const other=state.side==='front'?'back':'front';
           opened.set(meta.id,pkg.sides[state.side].length || !pkg.sides[other].length ? state.side : other);
           if(pkg.reference?.garment) cuts.set(meta.id,pkg.reference.garment);
@@ -567,13 +479,17 @@
   async function start(){
     catalog.push(...await window.SBPackageLibrary.list());
     if(hasPrint(wantedPrint)) state.print=wantedPrint;
-    const linked=new URLSearchParams(location.search).get('projeto');
+    const query=new URLSearchParams(location.search);
+    const linked=query.get('projeto');
     if(linked && hasPrint(linked) && linked.startsWith('pkg-')){
       try {
         activePackage=await window.SBPackageLibrary.get(linked);
         state.print=linked;state.ink='original';
-        state.side=activePackage.pkg.sides.front.length || !activePackage.pkg.sides.back.length ? 'front' : 'back';
-        applyCut(activePackage.pkg.reference?.garment);
+        const side=query.get('lado'),model=query.get('modelo');
+        if(models.some(item=>item.id===model)) state.model=model;
+        state.side=side==='front' || side==='back' ? side :
+          activePackage.pkg.sides.front.length || !activePackage.pkg.sides.back.length ? 'front' : 'back';
+        applyCut(activePackage.pkg.reference?.garment || query.get('peca'));
       } catch(error) {toast(error.message);}
     } else if(linked) toast('Abra o arquivo .sbestampa para carregar este projeto neste navegador.');
     buildControls();

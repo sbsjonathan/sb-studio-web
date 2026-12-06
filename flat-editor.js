@@ -60,7 +60,8 @@
         <text transform="translate(${xDim-11} ${top+h/2}) rotate(-90)">${labelCm(panel.lengthCm)}</text>
       </g>`;
     const gridGroup=svg.querySelector('[data-grid]'),arts=svg.querySelector('[data-art]');
-    async function set({layers,grid}) {
+    async function set({layers,grid,fabric}) {
+      svg.dataset.fabric=fabric || '';
       const ticket=++request;
       const images=await Promise.all(layers.map(source));
       if(ticket!==request)return;

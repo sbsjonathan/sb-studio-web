@@ -58,7 +58,7 @@
     let db;
     try { db = await openDatabase(); } catch {
       session.set(id,{meta,record});
-      return {meta,temporary:true};
+      return {meta,revision,temporary:true};
     }
     await new Promise((resolve,reject) => {
       const tx = db.transaction(['catalog','packages'],'readwrite');
@@ -67,7 +67,7 @@
       tx.objectStore('catalog').put(meta);
       tx.objectStore('packages').put(record);
     });
-    return {meta,temporary:false};
+    return {meta,revision,temporary:false};
   }
   async function get(id) {
     const record = session.get(id)?.record || await read('packages',id);
