@@ -9,7 +9,8 @@
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
   const models = {
-    short: {source:'photo-tee.js',detail:'photo-tee-light.webp',factory:'makeSBPhotoTeeMesh',registered:true,openPanels:true,photoLight:true},
+    short: {source:'regular-tee.js',detail:'regular-tee-light.webp',factory:'makeSBRegularTeeMesh',registered:true,openPanels:true,regularJersey:true,
+      credit:{author:'Standard Fit T-Shirt by Open+Pattern',source:'https://openpattern.io/product/standard-fit-t-shirt/'}},
     long: {source:'studio-long.js',detail:'studio-long-light.webp',relief:'studio-long-normal.webp',
       factory:'makeSBStudioLong',registered:true,openPanels:true,normalY:1,
       credit:{author:'Dickies Long Sleeve Shirt by Kodie Russell',source:'https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e'}},
@@ -250,7 +251,7 @@
     varying vec2 vUV;
     varying vec4 vTangent;
     uniform vec3 uRight,uUp,uEye,uColor;
-    uniform float uPoly,uBorder,uPass,uMapContrast,uOpenPanels,uNormalY,uPhotoLight;
+    uniform float uPoly,uBorder,uPass,uMapContrast,uOpenPanels,uNormalY,uRegularJersey;
     uniform vec2 uBlur;
     uniform sampler2D uArt,uWeave,uKnit,uRelief,uShadow;
     float ridge(float distance) { return exp(-distance*distance); }
@@ -296,35 +297,45 @@
       light+=mix(.0019,.0008,uPoly)*(spec+.72*rim*sky)*vAmbient;
       light+=albedo*mix(.025,.14,uPoly)*spec*vAmbient;
       vec3 fabric=pow(max(light,vec3(0.)),vec3(1./2.2))*(1.+mix(.13,.05,uPoly)*grain);
-      if(vPanel.z>=0. && vPanel.z<3.5 && vPanel.y>.92 && vPanel.y<=1.) {
+      if(uRegularJersey<.5 && vPanel.z>=0. && vPanel.z<3.5 && vPanel.y>.92 && vPanel.y<=1.) {
         float hem=vPanel.z<1.5?.959:.942;
         float rolled=ridge((vPanel.y-hem)/.0048);
         float thread=ridge((vPanel.y-hem-.005)/.0019)+.7*ridge((vPanel.y-hem-.010)/.0019);
         float stitch=.5+.5*cos(vPanel.x*(vPanel.z<1.5?540.:210.));
         fabric*=1.-.085*rolled+.07*thread*(.38+.62*stitch);
       }
-      // The photographic atlas already records the light rolling over the
-      // jersey. Reapply a restrained directional fill as the piece turns.
-      if(uPhotoLight>.5) {
-        float reflectance=1.+.82*(texture2D(uWeave,vUV).r-.515);
-        float form=.922+.09*diffuse+.018*f;
-        fabric=uColor*reflectance*form*(.98+.02*vAmbient)*(1.+.035*grain);
+      // Softboxes light the actual CLO folds and a baked visibility term
+      // keeps the underarm and collar recesses grounded as the piece turns.
+      if(uRegularJersey>.5) {
+        float response=.732+.275*diffuse+.080*f+.046*sky;
+        float form=response*(.61+.39*vAmbient);
+        float thread=clamp(1.+.85*(seams-.014),.72,1.2);
+        fabric=uColor*form*thread*(1.+.055*grain);
         float peak=max(fabric.r,max(fabric.g,fabric.b));
-        fabric/=1.+.70*max(0.,peak-.88);
-        fabric+=uPoly*(uColor*.085+.002)*spec*vAmbient;
+        fabric/=1.+.54*max(0.,peak-.91);
+        fabric+=(.008+uColor*(.013+.060*uPoly))*spec*vAmbient;
+        fabric+=.004*rim*sky;
       }
-      if(vPanel.z < -7.5) fabric=uColor*(.36+.13*sky+.04*f);
+      if(vPanel.z < -7.5) {
+        // The bound back-neck seam sits inside the opening and follows
+        // the original neckline, including the transition below its rim.
+        float depth=smoothstep(.02,.9,vUV.y);
+        fabric=uColor*(.69+.10*diffuse+.075*sky-.105*depth)*(1.+.032*grain);
+      }
       else if(vPanel.z < -6.5) fabric*=.973;
       else if(vPanel.z < -5.5) {
-        if(uPhotoLight>.5) fabric=uColor*(.85+.07*diffuse+.025*cos(vUV.x*1350.));
-        else fabric*=.89+.035*cos(vUV.x*2200.);
+        float rib=.5+.5*cos(6.2831853*205.*vUV.x);
+        fabric*=uRegularJersey>.5?.934+.028*rib:.89+.035*cos(vUV.x*2200.);
       }
       else if(vPanel.z < -4.5) fabric=vec3(.26,.25,.235)*lighting;
       else if(vPanel.z < -3.5) fabric*=.87;
       else if(vPanel.z < -2.5) fabric=vec3(.34,.285,.20)*lighting+vec3(.16)*spec;
       else if(vPanel.z < -1.5) fabric=vec3(.16,.155,.145)*lighting;
       vec4 art=vec4(0.);
-      if(inside && vPanel.z> -7.5) fabric*=.64;
+      if(inside && vPanel.z> -7.5) {
+        float opening=smoothstep(.58,.98,vPos.y);
+        fabric*=uRegularJersey>.5 ? .51+.18*opening+.07*sky+.05*f : .64;
+      }
       if(!inside && vPanel.z>=0. && all(greaterThanEqual(vPanel.xy,vec2(0.))) && all(lessThanEqual(vPanel.xy,vec2(1.)))) {
         float region=floor(vPanel.z+.5);
         vec2 offset=vec2(mod(region,2.),floor(region/2.));
@@ -379,7 +390,7 @@
     }
     attr('aPos',3,0);attr('aNormal',3,3);attr('aAmbient',1,6);attr('aUV',2,7);attr('aPanel',3,9);attr('aTangent',4,12);
     const uniforms={};
-    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Pass','Blur','MapContrast','OpenPanels','NormalY','PhotoLight'])
+    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Pass','Blur','MapContrast','OpenPanels','NormalY','RegularJersey'])
       uniforms[name]=gl.getUniformLocation(program,'u'+name);
     const textures=['Art','Weave','Knit','Relief','Shadow'].map((key,unit)=>{
       gl.uniform1i(uniforms[key],unit); return gl.createTexture();
@@ -403,7 +414,7 @@
     gl.uniform1f(uniforms.MapContrast,model.detailContrast??.62);
     gl.uniform1f(uniforms.OpenPanels,model.openPanels?1:0);
     gl.uniform1f(uniforms.NormalY,model.relief?(model.normalY??-1):0);
-    gl.uniform1f(uniforms.PhotoLight,model.photoLight?1:0);
+    gl.uniform1f(uniforms.RegularJersey,model.regularJersey?1:0);
     const shadows=[0,1].map(()=>{
       const framebuffer=gl.createFramebuffer(),texture=gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D,texture);
@@ -659,7 +670,7 @@
       gpu=graphics(canvas,gl,geometry,models[type]);
       const target=gpu;activeModel=type;uploadedScene=null;
       credits.hidden=!models[type].credit;
-      const name={short:'Camiseta de manga curta',long:'Camiseta de manga longa',jacket:'Moletom com capuz'}[type];
+      const name={short:'Camiseta regular de manga curta',long:'Camiseta de manga longa',jacket:'Moletom com capuz'}[type];
       pane.setAttribute('aria-label',name+' de referência em 3D');
       setTool(tool);
       weavePending=Promise.all([[1,models[type].detail],[3,models[type].relief]].map(async([unit,file])=>{

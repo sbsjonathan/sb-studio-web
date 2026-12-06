@@ -8,12 +8,12 @@ Adaptação para o simulador: geometria otimizada e reorientada, material de
 algodão e painéis para posicionamento de estampas na frente, nas costas
 e nas mangas.
 
-Oversized T-Shirt — Mint
-https://mint.gg/free-3d-models/oversized-t-shirt
-Disponibilizado sob CC0 1.0
-https://creativecommons.org/publicdomain/zero/1.0/
-Topologia adaptada ao corte oversized do estúdio, com reconstrução frontal,
-lateral e traseira, forro, atlas fotográfico original e mapa de estampa.
+Standard Fit T-Shirt — Open+Pattern
+https://openpattern.io/product/standard-fit-t-shirt/
+Licença Creative Commons Atribuição 4.0 Internacional (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Camiseta regular de manga curta. O estúdio adaptou a malha para a escala
+da peça M, os materiais e o posicionamento de estampas em cada painel.
 
 Dickies Long Sleeve Shirt — Kodie Russell
 https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e

@@ -123,8 +123,9 @@
     $('reference-size').textContent=ref.widthCm.toLocaleString('pt-BR')+' × '+ref.lengthCm.toLocaleString('pt-BR')+' cm';
     for(const [id,field] of Object.entries(refFields)) $(id).value=rounded(ref[field]);
     display($('reference-source'),!ref.measured && ref.garment==='short' && ref.widthCm===52 && ref.lengthCm===72);
+    const blank = ref.garment === 'short' ? 'camiseta regular M' : 'peça M';
     $('reference-status').textContent=ref.measured ? 'Medidas informadas para esta peça, estendida sobre a mesa.' :
-      'Referência inicial do tamanho M. Meça a peça estendida e substitua pelos seus valores.';
+      `Medidas de referência da ${blank}. Ajuste os valores com a sua peça estendida sobre a mesa.`;
   }
   function syncMode() {
     const legacy=!physical();
