@@ -53,6 +53,7 @@
     if(saved.choices && typeof saved.choices==='object') choices=saved.choices;
     if(!raw && Number.isInteger(saved.size)) legacyScale=Math.min(130,Math.max(60,saved.size))/100;
   } catch {}
+  const photoCamera=window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'),{onStart:()=>{editor.drag=null;}});
   const editor=new window.GarmentEditor(savedLayouts,()=>{persist();queuePaint();});
   function persist(){
     try {localStorage.setItem(storageKey,JSON.stringify({...state,layouts:editor.saved,choices}));} catch {}
@@ -234,6 +235,7 @@
     if(orbitVisible && editor.editing) editor.setMode(false);
     $('model-select').disabled=orbitVisible;
     $('studio-orbit').hidden=!orbitVisible;
+    $('studio-pan').hidden=orbitVisible;
     $('stage').hidden=orbitVisible;
     if(orbitVisible) syncOrbit();
     else {++orbitSerial;orbit?.destroy();orbit=null;}
@@ -304,12 +306,12 @@
       if(ticket!==plateRequest) return;
       const plate=window.SB_PLATES(state.model,state.side,state.garment);
       const canvas=document.createElement('canvas');
-      const fresh=await window.Mockup.mount(canvas,{plate:plate.src,mask:plate.mask,printMask:plate.printMask,projection:plate.projection,technical:plate.technical,garment:state.garment,side:state.side,model:state.model,deferFirstFrame:true});
+      const fresh=await window.Mockup.mount(canvas,{plate:plate.src,mask:plate.mask,printMask:plate.printMask,projection:plate.projection,technical:plate.technical,referenceBack:plate.referenceBack,garment:state.garment,side:state.side,model:state.model,deferFirstFrame:true});
       if(ticket!==plateRequest) return;
       renderer=fresh;
       activePackage=record;
       editor.photoPlacements=state.garment==='short' ? plate.photoPlacements : null;
-      pendingPresentation={canvas,background:plate.background || plate.src,caption:plate.technical ? 'Molde técnico · costas' : preset().caption};
+      pendingPresentation={canvas,background:plate.background || plate.src,caption:plate.referenceBack ? 'Costas · referência de estúdio' : preset().caption};
       activateArt(legacyScale);
       legacyScale=1;
       await paint();
@@ -427,9 +429,9 @@
       if(event.target.closest('#cards')) $('cards').querySelector('[aria-pressed=true]').focus({preventScroll:true});
     }
   });
-  $('quick-position').onclick=()=>editor.setMode(!editor.editing);
+  $('quick-position').onclick=()=>{photoCamera.setHand(false);editor.setMode(!editor.editing);};
   $('appearance-tab').onclick=()=>editor.setMode(false);
-  $('position-tab').onclick=()=>{if(orbitVisible) showOrbit(false);editor.setMode(true);};
+  $('position-tab').onclick=()=>{if(orbitVisible) showOrbit(false);photoCamera.setHand(false);editor.setMode(true);};
   for(const b of $('sides').children) b.onclick=()=>{if(state.side!==b.dataset.side) switchView({side:b.dataset.side});};
   const narrow = matchMedia('(max-width:760px)');
   function placeLibrary() {

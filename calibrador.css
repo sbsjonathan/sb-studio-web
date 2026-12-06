@@ -258,12 +258,26 @@ input:hover,select:hover {
   user-select:none;
 }
 
-.plane canvas {
+.plane canvas,.plane .flat-drawing {
   display:block;
   width:100%;
   height:100%;
 }
 
+.flat-drawing {stroke:none;fill:none;font:21px "DM Sans",sans-serif;letter-spacing:0}
+.flat-drawing .flat-piece {stroke:#43554f;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
+.flat-drawing .flat-rib {fill:var(--rib);stroke-width:2}
+.flat-drawing .flat-inner {fill:#71827b;stroke-width:2}
+.flat-drawing .flat-band,.flat-drawing .flat-pocket {fill:#98a69f;stroke-width:2}
+.flat-drawing .flat-seam {fill:none;stroke:#65766d;stroke-width:1.65}
+.flat-drawing .flat-stitch {fill:none;stroke:#63766a;stroke-width:1.3;stroke-dasharray:3.3 3}
+.flat-drawing .flat-grid {fill:none;stroke:#52675d;stroke-opacity:.53;stroke-width:1.5}
+.flat-drawing .flat-axis {fill:none;stroke:#40594b;stroke-dasharray:7 5;stroke-width:2}
+.flat-drawing .flat-ruler path {fill:none;stroke:#8d8879;stroke-width:1.5}
+.flat-drawing .flat-ruler text {fill:#49483d;text-anchor:middle}
+.stage {touch-action:none}
+.stage.camera-hand,.stage.camera-hand .guides,.stage.camera-hand .guides * {cursor:grab}
+.stage.camera-moving,.stage.camera-moving .guides,.stage.camera-moving .guides * {cursor:grabbing}
 .guides {
   position:absolute;
   inset:0;
@@ -693,11 +707,13 @@ dialog button {
 }
 
 #corel-pages:not([hidden]) {
-  display:flex;
-  align-items:center;
-  gap:10px;
-  margin:8px 0;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+  margin:8px 0 12px;
 }
+#corel-pages label:first-child {grid-column:1 / -1}
+#corel-pages label:nth-child(2):has(+ [hidden]) {grid-column:1 / -1}
 
 .corel-preview, #corel-parts img {
   background-color:#90938d;

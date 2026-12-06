@@ -27,6 +27,7 @@
   <script defer src="package-folder.js"></script>
   <script defer src="garment-3d.js"></script>
   <script defer src="view-fullscreen.js"></script>
+  <script defer src="view-camera.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -69,11 +70,12 @@
             <button id="view-orbit" type="button" aria-pressed="false">3D · Girar peça</button>
           </div>
           <span id="studio-view-info"></span>
+          <button type="button" id="studio-pan" class="studio-fullscreen" aria-pressed="false" title="Arraste para mover. Role ou faça pinça para ampliar.">Mover vista</button>
           <button type="button" id="expand" class="studio-fullscreen" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg><span>Tela cheia</span></button>
         </div>
         <div id="studio-orbit" aria-label="Camiseta em três dimensões" hidden></div>
         <section class="stage" id="stage" aria-label="Prévia da camiseta no manequim">
-          <div class="plate-shell"><canvas id="mockup" width="1536" height="1024" role="img" aria-label="Camiseta personalizada em um manequim"></canvas><div class="layer-guides" id="guides" aria-hidden="true"></div></div>
+          <div class="photo-camera"><div class="plate-shell"><canvas id="mockup" width="1536" height="1024" role="img" aria-label="Camiseta personalizada em um manequim"></canvas><div class="layer-guides" id="guides" aria-hidden="true"></div></div></div>
           <div class="stage-shade"></div>
           <div class="view-switch" id="sides" role="group" aria-label="Vista da camiseta"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
           <button class="quick-position" id="quick-position" type="button" aria-pressed="false">Mover estampa</button>

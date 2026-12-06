@@ -25,9 +25,11 @@
   <script defer src="corel-uniformes.js"></script>
   <script defer src="assets/corel-uniformes/arquivos.js"></script>
   <script defer src="calibrador-transform.js"></script>
+  <script defer src="flat-patterns.js"></script>
   <script defer src="flat-editor.js"></script>
   <script defer src="garment-3d.js"></script>
   <script defer src="view-fullscreen.js"></script>
+  <script defer src="view-camera.js"></script>
   <script defer src="mockup-draft.js"></script>
   <script defer src="package-library.js"></script>
   <script defer src="production-kit.js"></script>
@@ -67,15 +69,15 @@
         <div class="preview-tools">
           <div class="grid-tools"><button type="button" id="grid" class="zoom" aria-pressed="true"><svg aria-hidden="true"><use href="#ico-grid"/></svg><span>Grade · 5 cm</span></button>
             <label id="snap-label"><input id="snap-grid" type="checkbox">Encaixar na grade</label></div>
-          <div class="view-tools"><button type="button" id="zoom" class="zoom" aria-label="Ampliar prévia para 2 vezes"><svg aria-hidden="true"><use href="#ico-zoom"/></svg><span>1×</span></button>
+          <div class="view-tools"><button type="button" id="pan-view" class="zoom" aria-pressed="false" title="Arraste a vista em qualquer direção"><svg aria-hidden="true"><use href="#ico-move"/></svg>Mover vista</button>
             <button type="button" id="fullscreen" class="zoom" aria-pressed="false"><svg aria-hidden="true"><use href="#ico-expand"/></svg><span>Tela cheia</span></button></div>
         </div>
-        <div class="stage" id="stage"><div class="plane" id="plane"><canvas id="preview" width="1536" height="1024" aria-label="Mapa de posicionamento na roupa"></canvas>
+        <div class="stage" id="stage" tabindex="0" aria-label="Prévia da peça. Role ou faça pinça para ampliar. Use Mover vista para arrastar."><div class="plane" id="plane"><canvas id="preview" width="1536" height="1024" aria-label="Mapa de posicionamento na roupa"></canvas>
           <div class="guides" id="guides" tabindex="0" role="group" aria-label="Posicionamento. Use as setas para mover a seleção.">
             <div class="selected-box" id="selection" hidden><span id="move-handle" class="move-handle" aria-hidden="true" title="Mover seleção"><svg><use href="#ico-move"/></svg></span><span class="size-handle" id="handle" title="Redimensionar seleção" aria-hidden="true"></span></div>
           </div></div><span class="load" id="load" role="status">Carregando modelo…</span></div>
         <div id="orbit-stage" hidden></div>
-        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Área de aplicação"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button><button type="button" data-side="leftSleeve" aria-pressed="false">Manga esquerda</button><button type="button" data-side="rightSleeve" aria-pressed="false">Manga direita</button></div>
+        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Área de aplicação"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
           <div class="history-tools"><button type="button" id="undo" class="icon-button" aria-label="Desfazer" title="Desfazer" disabled><svg aria-hidden="true"><use href="#ico-undo"/></svg></button><button type="button" id="redo" class="icon-button" aria-label="Refazer" title="Refazer" disabled><svg aria-hidden="true"><use href="#ico-redo"/></svg></button></div></div>
         <p class="hint" id="view-note">Selecione uma arte na peça para posicioná-la.</p>
       </section>
@@ -85,8 +87,6 @@
           <form id="reference-form"><div class="coordinates metric-fields">
             <label>Largura entre axilas<span><input required id="ref-width" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
             <label>Ombro até a barra<span><input required id="ref-length" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
-            <label>Largura do painel da manga<span><input required id="ref-sleeve-width" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
-            <label>Ombro até o punho<span><input required id="ref-sleeve-length" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
           </div><button id="apply-reference" type="submit">Aplicar medidas da minha peça</button></form>
         </details>
         <section class="layers"><div class="section-heading"><h2><svg><use href="#ico-layers"/></svg>Camadas <span id="count">0</span></h2><button id="import" type="button" class="small"><svg><use href="#ico-add"/></svg>Adicionar arte</button></div>
@@ -127,7 +127,12 @@
   <dialog id="corel-dialog" aria-labelledby="corel-title">
     <h2 id="corel-title">Importar do CorelDRAW</h2>
     <div id="corel-name"></div>
-    <label id="corel-pages" hidden>Página<select id="corel-page"></select></label>
+    <div id="corel-pages" hidden>
+      <label>Importação<select id="corel-range"><option value="pair">Frente e costas · páginas 1 e 2</option><option value="one">Uma página</option></select></label>
+      <label>Conferir página<select id="corel-page"></select></label>
+      <label id="corel-target-label" hidden>Aplicar em<select id="corel-target"><option value="front">Frente</option><option value="back">Costas</option></select></label>
+    </div>
+    <p id="corel-paper" hidden>Para manter o posicionamento do Corel, use páginas com as mesmas medidas da peça aberta.</p>
     <div class="corel-preview"><img id="corel-preview" alt="Arte da página selecionada" hidden></div>
     <div id="corel-mode" class="segmented" role="group" aria-label="Modo de importação" hidden><button type="button" data-mode="whole">Arte inteira</button><button type="button" data-mode="parts">Camadas</button><button type="button" data-mode="objects" hidden>Objetos</button></div>
     <div id="corel-parts" role="group" aria-label="Elementos para importar" hidden></div>

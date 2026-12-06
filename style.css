@@ -244,3 +244,11 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 #studio-orbit{min-width:0;height:clamp(420px,54vw,610px)}
 @media(max-width:600px){#studio-orbit{height:clamp(410px,128vw,550px)}}
 #studio-view-info{color:#60594d;font-size:.82rem}
+.photo-camera {position:absolute;inset:0;transform-origin:0 0}
+#stage {touch-action:none}
+#stage.camera-hand,#stage.camera-hand .layer-guides,#stage.camera-hand .layer-box {cursor:grab}
+#stage.camera-moving,#stage.camera-moving .layer-guides {cursor:grabbing}
+#studio-pan {margin-left:auto}
+#studio-pan[aria-pressed=true] {background:#fae6d8;color:#813d23;border-color:#ae674a}
+#studio-pan[hidden] {display:none}
+#studio-pan:not([hidden]) + #expand {margin-left:0}

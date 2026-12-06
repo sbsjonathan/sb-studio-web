@@ -19,30 +19,65 @@
     return Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('') === art.sha256 ? art : null;
   }
 
-  async function choose(file) {
+  async function choose(file, {side = 'front', entry = null} = {}) {
     const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
     if (isSvg && (!file.size || file.size > 24*1024*1024)) throw Error('Escolha um SVG de até 24 MB.');
     const [doc, known] = await Promise.all([isSvg ? file.text().then(svg => ({pages:[svg]})) : window.SBCorel.read(file), catalogMetadata(file)]);
+    if (isSvg && entry?.extraPages) {
+      const decode = data => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+      doc.pages.push(...entry.extraPages.map(decode));
+    }
     if (!doc.pages?.length) throw new Error('O arquivo não contém uma página legível.');
     // Converted catalogue pages may contain artwork on the Corel pasteboard, outside the paper.
     const useSvgViewport = isSvg && !known;
-    const initial = isSvg ? await window.SBCorelArt.prepare(doc.pages[0], file.name, known, 'layers', useSvgViewport) : null;
-    if (initial && !initial.canExpand && !initial.parts.length) {
-      return {parts:[{image:initial.whole,box:unitBox}], drawingAspect:initial.whole.width/initial.whole.height};
+    const initial = isSvg && doc.pages.length === 1 ? await window.SBCorelArt.prepare(doc.pages[0], file.name, known, 'layers', useSvgViewport) : null;
+    if (doc.pages.length === 1 && initial && !initial.canExpand && !initial.parts.length) {
+      return [{side, parts:[{image:initial.whole,box:unitBox}], drawingAspect:initial.whole.width/initial.whole.height, paperArt:initial.paperArt}];
     }
     const dialog = el('corel-dialog'), page = el('corel-page'), modeBar = el('corel-mode');
     const list = el('corel-parts'), preview = el('corel-preview'), status = el('corel-status');
     const buttons = [...modeBar.querySelectorAll('button')], add = el('corel-add');
+    const range = el('corel-range'), target = el('corel-target'), form = dialog.querySelector('form');
+    const multi = doc.pages.length > 1, pages = new Map(), sessions = new Map();
     let art = null, mode = 'whole', token = 0, index = 0, chosen = new Set(), pendingObjects = null;
+    let choices = new Map(), working = false, output = [];
     let previewToken = 0;
-    const choices = new Map();
     const thumbnails = new WeakMap();
 
     el('corel-title').textContent = isSvg ? 'Importar SVG' : 'Importar do CorelDRAW';
     el('corel-name').textContent = file.name;
-    el('corel-pages').hidden = doc.pages.length < 2;
-    page.replaceChildren(...doc.pages.map((_, i) => new Option(String(i + 1), String(i))));
-    page.value = '0';
+    el('corel-pages').hidden = !multi;
+    el('corel-paper').hidden = !multi;
+    range.value = multi ? 'pair' : 'one';
+    function pageName(i) { return i === 0 ? '1 · Frente' : i === 1 ? '2 · Costas' : String(i+1); }
+    function updatePages() {
+      const count = range.value === 'pair' ? 2 : doc.pages.length;
+      page.replaceChildren(...doc.pages.slice(0,count).map((_,i) => new Option(pageName(i),String(i))));
+      el('corel-target-label').hidden = !multi || range.value === 'pair';
+      page.value = String(Math.min(index,count-1));
+    }
+    updatePages();
+    function pageMeta(ix) { return ix === 0 ? known || doc.pageMetadata?.[ix] : doc.pageMetadata?.[ix]; }
+    function preparePage(ix) {
+      if (!pages.has(ix)) {
+        const result = ix === 0 && initial ? Promise.resolve(initial) :
+          window.SBCorelArt.prepare(doc.pages[ix], file.name, pageMeta(ix), 'layers', useSvgViewport);
+        pages.set(ix, result.catch(error => {
+          if (error.code === 'EMPTY_PAGE') return null;
+          pages.delete(ix); throw error;
+        }));
+      }
+      return pages.get(ix);
+    }
+    function stash() {
+      if (!art) return;
+      if (mode === 'objects' && !art.objects.length) {
+        // Changing page during a detailed conversion must keep the layer selection.
+        const picked = choices.get('parts');
+        const selected = art.parts.length ? art.parts.filter((_,i) => !picked || picked.has(i)) : [{image:art.whole,box:unitBox}];
+        sessions.set(index,{mode:art.parts.length ? 'parts' : 'whole', choices, selected});
+      } else sessions.set(index,{mode, choices, selected:selection()});
+    }
     function available() {
       if (!art) return [];
       if (mode === 'whole') return [{image:art.whole, box:unitBox}];
@@ -86,8 +121,9 @@
     }
     function update() {
       const selected = selection(), n = selected.length;
-      add.disabled = !n;
-      add.textContent = n > 1 ? 'Adicionar (' + n + ')' : 'Adicionar';
+      const pair = multi && range.value === 'pair';
+      add.disabled = working || (mode === 'objects' && art && !art.objects.length) || (!n && !pair);
+      add.textContent = pair ? 'Adicionar frente e costas' : n > 1 ? 'Adicionar (' + n + ')' : 'Adicionar';
       list.hidden = !art || mode === 'whole' || !available().length;
       buttons.forEach(b => {
         b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
@@ -122,7 +158,7 @@
       const snapshot = art, ix = index;
       status.textContent = 'Separando os objetos vetoriais…';
       try {
-        pendingObjects ||= window.SBCorelArt.prepare(doc.pages[ix], file.name, (ix === 0 && known) || doc.pageMetadata?.[ix], 'objects', useSvgViewport);
+        pendingObjects ||= window.SBCorelArt.prepare(doc.pages[ix], file.name, pageMeta(ix), 'objects', useSvgViewport);
         const detailed = await pendingObjects;
         if (art !== snapshot || !dialog.open) return;
         art.objects = detailed.objects;
@@ -141,14 +177,21 @@
     }
     async function readPage() {
       const current = ++token, ix = Number(page.value);
-      art = null; index = ix; pendingObjects = null; choices.clear(); chosen = new Set(); preview.hidden = true; preview.removeAttribute('src');
+      stash();
+      art = null; index = ix; pendingObjects = null; choices = sessions.get(ix)?.choices || new Map();
+      target.value = ix < 2 && multi ? (ix === 0 ? 'front' : 'back') : side;
+      chosen = new Set(); preview.hidden = true; preview.removeAttribute('src');
       modeBar.hidden = true; list.replaceChildren(); update();
       status.textContent = 'Preparando a arte…';
       try {
-        const result = initial || await window.SBCorelArt.prepare(doc.pages[ix], file.name, (ix === 0 && known) || doc.pageMetadata?.[ix]);
+        const result = await preparePage(ix);
         if (current !== token) return;
+        if (!result) {
+          status.textContent = 'Página vazia. Você pode conferir a outra página.';
+          return;
+        }
         art = result;
-        mode = art.parts.length > 1 ? 'parts' : 'whole';
+        mode = sessions.get(ix)?.mode || (art.parts.length > 1 ? 'parts' : 'whole');
         modeBar.hidden = art.parts.length < 2 && !art.canExpand;
         status.textContent = art.canExpand ? 'Escolha Objetos para editar as partes dentro de uma camada.' : '';
         showItems();
@@ -156,17 +199,56 @@
         if (current === token) status.textContent = e.message || 'Não foi possível preparar esta página.';
       }
     }
+    range.onchange = () => { updatePages(); readPage(); };
     page.onchange = readPage;
     buttons.forEach(b => { b.onclick = () => changeMode(b.dataset.mode); });
     dialog.returnValue = 'cancel';
+    function lockSelection(locked) {
+      for (const input of [page,range,target]) input.disabled = locked;
+      modeBar.inert = locked;
+      list.inert = locked;
+    }
+    form.onsubmit = async event => {
+      if (event.submitter !== add) return;
+      event.preventDefault();
+      if (working) return;
+      working = true; stash();
+      const pair = multi && range.value === 'pair', current = ++token;
+      add.disabled = true;
+      lockSelection(true);
+      status.textContent = 'Preparando a importação…';
+      try {
+        const selectedPages = [];
+        for (const ix of pair ? [0,1] : [index]) {
+          const a = await preparePage(ix);
+          if (!a) continue;
+          const parts = sessions.get(ix)?.selected ?? (a.parts.length ? a.parts : [{image:a.whole,box:unitBox}]);
+          if (parts.length) selectedPages.push({
+            side:pair ? (ix === 0 ? 'front' : 'back') : multi ? target.value : side,
+            parts, drawingAspect:a.whole.width/a.whole.height, paperArt:a.paperArt
+          });
+        }
+        if (current !== token || !dialog.open) return;
+        if (!selectedPages.length) throw Error('Escolha pelo menos um elemento visível para importar.');
+        output = selectedPages;
+        dialog.close('add');
+      } catch (error) {
+        if (current === token && dialog.open) status.textContent = error.message;
+      } finally {
+        working = false;
+        if (current === token && dialog.open) {
+          lockSelection(false);
+          update();
+        }
+      }
+    };
     const closed = new Promise(resolve => dialog.addEventListener('close', () => {
       ++token; ++previewToken;
-      const selected = dialog.returnValue === 'add' ? selection() : [];
-      const drawingAspect = art ? art.whole.width / art.whole.height : 1;
       art = null;
-      page.onchange = null; buttons.forEach(b => { b.onclick = null; });
+      page.onchange = null; range.onchange = null; form.onsubmit = null; buttons.forEach(b => { b.onclick = null; });
+      lockSelection(false);
       list.replaceChildren(); preview.removeAttribute('src');
-      resolve({parts: selected, drawingAspect});
+      resolve(dialog.returnValue === 'add' ? output : []);
     }, {once: true}));
     dialog.showModal();
     readPage();
@@ -174,16 +256,32 @@
   }
 
   // Normalize the chosen elements together so the original spacing and overlap survive.
-  function place({parts, drawingAspect}, aspect) {
+  function place({parts, drawingAspect, paperArt}, aspect, panel) {
     if (!parts.length) return [];
     const boxes = parts.map(p => p.box), left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
     const width = Math.max(...boxes.map(b => b.x + b.w)) - left;
     const height = Math.max(...boxes.map(b => b.y + b.h)) - top;
-    const unitX = Math.min(.44 / width, .48 * drawingAspect / (height * aspect));
+    // At garment scale the Corel page is the shirt's flat panel. Otherwise preserve the
+    // artwork's nominal size and relative spacing, leaving final garment placement editable.
+    const onPaper = panel && paperArt &&
+      Math.abs(paperArt.pageWidthCm-panel.widthCm) <= .1 && Math.abs(paperArt.pageLengthCm-panel.lengthCm) <= .1;
+    if (onPaper && parts.every(({box}) => {
+      const x = paperArt.leftCm+(box.x+box.w/2)*paperArt.widthCm, y = paperArt.topCm+(box.y+box.h/2)*paperArt.heightCm;
+      return x >= 0 && x <= panel.widthCm && y >= 0 && y <= panel.lengthCm && box.w*paperArt.widthCm <= panel.widthCm*2;
+    })) {
+      return parts.map(({image,box,sourceGroup}) => ({image,sourceGroup,position:{
+        x:(paperArt.leftCm+(box.x+box.w/2)*paperArt.widthCm)/panel.widthCm,
+        y:(paperArt.topCm+(box.y+box.h/2)*paperArt.heightCm)/panel.lengthCm,
+        w:box.w*paperArt.widthCm/panel.widthCm
+      }}));
+    }
+    const nominal = panel && paperArt && paperArt.widthCm/panel.widthCm;
+    const unitX = nominal && nominal*width <= 1 && nominal*aspect/drawingAspect*height <= 1
+      ? nominal : Math.min(.44 / width, .48 * drawingAspect / (height * aspect));
     const unitY = unitX * aspect / drawingAspect;
     return parts.map(({image, box, sourceGroup}) => ({image, sourceGroup, position: {
       x: .5 + (box.x + box.w / 2 - left - width / 2) * unitX,
-      y: .38 + (box.y + box.h / 2 - top - height / 2) * unitY,
+      y: Math.max(.38, height*unitY/2) + (box.y + box.h / 2 - top - height / 2) * unitY,
       w: box.w * unitX
     }}));
   }

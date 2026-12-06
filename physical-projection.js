@@ -26,6 +26,35 @@
   };
 
   const median = a => a.sort((x,y) => x-y)[Math.floor(a.length/2)];
+  // Register the same cloth surface for the ruler, hit testing and printed ink.
+  // Only coarse fold relief bends this mesh; fiber detail remains in the photograph.
+  function draped(shirt, geometry, base) {
+    const cols=20, rows=26, u=Array.from({length:cols+1},(_,i)=>i/cols), v=Array.from({length:rows+1},(_,i)=>i/rows);
+    const reach=Math.max(4,Math.round(shirt.h*.018));
+    function luminance(x,y) {
+      let sum=0,total=0;
+      for(const dy of [-.5,0,.5]) for(const dx of [-.5,0,.5]) {
+        const col=Math.round(x+dx*reach), row=Math.round(y+dy*reach);
+        if(col<0 || row<0 || col>=shirt.width || row>=shirt.height) continue;
+        const i=row*shirt.width+col;
+        if(shirt.printMask[i]<180)continue;
+        sum+=Math.min(1.55,shirt.illumination[shirt.foldLight[i]]);total++;
+      }
+      return total ? sum/total : null;
+    }
+    const points=v.map(t=>u.map(s=>{
+      const p=base.project(s,t), x=shirt.left+p.x*shirt.w,y=shirt.top+p.y*shirt.h;
+      const fade=Math.min(1,Math.max(0,t)*12,Math.max(0,1-t)*12);
+      const l=luminance(x,y);
+      const slopeX=l===null ? 0 : (luminance(x+reach,y)??l)-(luminance(x-reach,y)??l);
+      const slopeY=l===null ? 0 : (luminance(x,y+reach)??l)-(luminance(x,y-reach)??l);
+      const bound=x=>Math.max(-.60,Math.min(.60,x));
+      const contour=(2*s-1)**2*(.011+.007*Math.cos(2*Math.PI*t));
+      return [(x+.019*shirt.w*bound(slopeX)*fade)/shirt.width,
+        (y+shirt.h*fade*(.016*bound(slopeY)-contour))/shirt.height];
+    }));
+    return window.GarmentProjection.create({u,v,points},geometry);
+  }
   function create(shirt, geometry, registration, options, model, face) {
     const rig = poses[model];
     const yaw = (window.SB_MODELS?.find(p => p.id === model)?.yaw || 0) * Math.PI / 180;
@@ -54,14 +83,27 @@
         return [cx+dx,cy+dx*slope];
       });
     });
-    const body = window.GarmentProjection.create({u,v,points}, geometry);
+    const registeredBody = options.referenceBack && registration ? registration : window.GarmentProjection.create({u,v,points}, geometry);
+    const body = draped(shirt,geometry,registeredBody);
     const sleeves = new Map();
     function sleeve(surface) {
       if (sleeves.has(surface)) return sleeves.get(surface);
       const screenLeft = (surface === 'rightSleeve') === (face !== 'back');
       const index = screenLeft ? 0 : 1;
       let rows;
-      if (technical || !rig) {
+      if (options.referenceBack && registration) {
+        // Sleeve layers in earlier packages still follow the rear silhouette of
+        // the chosen cut even though new projects are authored on the body.
+        rows=(long ? [.10,.51,.95] : [.10,.24,.37]).map((t,j)=>{
+          const inner=asPhoto(registration.project(screenLeft ? 0 : 1,t));
+          const y=Math.max(0,Math.min(shirt.height-1,Math.round(inner[1]*shirt.height)));
+          let x=screenLeft?shirt.left:shirt.left+shirt.w-1;
+          const end=Math.round(inner[0]*shirt.width), sign=screenLeft?1:-1;
+          while((end-x)*sign>0 && shirt.mask[y*shirt.width+x]<112)x+=sign;
+          const outer=(end-sign*Math.max(3,Math.abs(end-x)))/shirt.width;
+          return [...inner,outer,inner[1]+(long || j!==2 ? .003 : -.026)];
+        });
+      } else if (technical || !rig) {
         const male = model?.startsWith('male'), sign = screenLeft ? -1 : 1;
         const shoulder = (male ? 235 : 212)+(options.garment === 'jacket' ? 15 : 0);
         const hip = (male ? 237 : 222)+(options.garment === 'jacket' ? 17 : 0);

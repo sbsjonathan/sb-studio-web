@@ -3,13 +3,11 @@
 
   const $ = id => document.getElementById(id);
   const api = window.SBPackage;
-  const faces = { front:'frente', back:'costas', leftSleeve:'manga esquerda', rightSleeve:'manga direita' };
+  const faces = {front:'frente', back:'costas'};
   const pct = n => Number((n * 100).toFixed(2));
   const formatted = n => pct(n).toLocaleString('pt-BR');
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-  const opposite = {front:'back',back:'front',leftSleeve:'rightSleeve',rightSleeve:'leftSleeve'};
-  const otherSide = () => opposite[side];
-  const isSleeve = () => side === 'leftSleeve' || side === 'rightSleeve';
+  const otherSide = () => side==='back'?'front':'back';
   const physical = () => api.referenceFor(pkg);
   const panelSize = () => physical() && api.panelFor(pkg,side);
   const hasArt = () => Object.values(pkg.sides).some(layers=>layers.length);
@@ -20,8 +18,7 @@
   let pkg, model = 'male', side = 'front', garment = 'short', scope = 'base';
   let mode = 'flat', orbit = null, leaving = false, draftTimer, ready = false, draftFailed = false;
   let selected = new Set(), isolated = null, multi = false;
-  let scene = null, viewToken = 0, paintFrame = 0, drag = null, zoom = 1;
-  let panX = 0, panY = 0;
+  let scene = null, viewToken = 0, paintFrame = 0, drag = null, camera;
   let dirty = false, busy = false, revision = 0, stateId = 0, savedStateId = 0;
   const undoStack = [], redoStack = [];
 
@@ -99,7 +96,7 @@
     $('package-name').value = pkg.name; $('model').value = model; $('garment').value = garment;
     scheduleDraft();
     if (changedView) loadView(true);
-    else { refreshPanel(); focusZoom(); queuePaint(); }
+    else { refreshPanel(); queuePaint(); }
   }
   function setBusy(value) { busy = value; fileStatus(); }
 
@@ -118,7 +115,7 @@
     if(ready) draftTimer=setTimeout(saveDraft,300);
   }
 
-  const refFields = {'ref-width':'widthCm','ref-length':'lengthCm','ref-sleeve-width':'sleeveWidthCm','ref-sleeve-length':'sleeveLengthCm'};
+  const refFields = {'ref-width':'widthCm','ref-length':'lengthCm'};
   function refreshReference() {
     const ref=physical();
     display($('reference'),!!ref);
@@ -127,7 +124,7 @@
     for(const [id,field] of Object.entries(refFields)) $(id).value=rounded(ref[field]);
     display($('reference-source'),!ref.measured && ref.garment==='short' && ref.widthCm===52 && ref.lengthCm===72);
     $('reference-status').textContent=ref.measured ? 'Medidas informadas para esta peça, estendida sobre a mesa.' :
-      'Referência inicial do tamanho M. Meça a peça estendida e substitua pelos seus valores. As medidas da manga são ilustrativas.';
+      'Referência inicial do tamanho M. Meça a peça estendida e substitua pelos seus valores.';
   }
   function syncMode() {
     const legacy=!physical();
@@ -143,9 +140,8 @@
     display($('model-label'),mode==='photo');
     display($('stage'),mode!=='orbit'); display($('orbit-stage'),mode==='orbit');
     $('plane').classList.toggle('flat-plane',mode!=='photo');
-    display($('zoom'),mode!=='orbit');
+    display($('pan-view'),mode!=='orbit');
     display($('scope'),mode==='photo');
-    for(const button of $('side').children) display(button,!legacy || !button.dataset.side.endsWith('Sleeve'));
     syncGrid();
     if(mode!=='orbit' && orbit) { orbit.destroy();orbit=null; }
   }
@@ -161,7 +157,7 @@
       api.setReference(pkg,{garment,widthCm:52,lengthCm:72,measured:false});
       markChanged(before);
     }
-    mode=next; scope='base'; drag=null; scheduleDraft(); await loadView();
+    mode=next; scope='base'; drag=null; camera?.reset(); scheduleDraft(); await loadView();
   }
 
   function visibleLayers() {
@@ -171,39 +167,18 @@
     return parts.map(p => (mode!=='photo' || selected.has(p.id)) ? {...p, ...bases.get(p.id)} : p);
   }
 
-  function pick(ids, {toggle = false, member = null, center = false} = {}) {
+  function pick(ids, {toggle = false, member = null} = {}) {
     if (toggle) {
       const remove = ids.every(id => selected.has(id));
       for (const id of ids) remove ? selected.delete(id) : selected.add(id);
     } else selected = new Set(ids);
     isolated = member && selected.size === 1 && selected.has(member) ? member : null;
     refreshPanel();
-    if (center && zoom > 1) focusZoom();
     queuePaint();
   }
 
   function selectedBox(items = selectedFrom(visibleLayers())) {
     return scene && envelope(items.map(p => scene.bounds(p)));
-  }
-  function panTo(x,y) {
-    const plane = $('plane');
-    panX = clamp(x, 1-zoom, 0); panY = clamp(y, 1-zoom, 0);
-    plane.style.transform = 'translate(' + panX*100 + '%, ' + panY*100 + '%) scale(' + zoom + ')';
-    plane.style.setProperty('--zoom-inverse', String(1/zoom));
-  }
-  function focusZoom() {
-    let x = .5, y = .5;
-    if (scene && zoom > 1) {
-      const box = selectedBox(), p = scene.project(box?.cx ?? .5, box?.cy ?? .4), g = scene.geometry;
-      x = (g.left + p.x * g.w) / g.width;
-      y = (g.top + p.y * g.h) / g.height;
-    }
-    panTo(.5-x*zoom, .5-y*zoom);
-    const label = zoom === 4 ? 'Ver peça inteira' : 'Ampliar prévia para ' + zoom*2 + ' vezes';
-    $('zoom').setAttribute('aria-label', label); $('zoom').title = label;
-    $('zoom').querySelector('span').textContent = zoom + '×';
-    updateHint();
-    showSelection();
   }
 
   const outlines = new Map();
@@ -250,7 +225,7 @@
       $('ylabel').textContent=panel?'Ombro ao centro da arte':'Centro Y';
       for(const unit of document.querySelectorAll('.pos-unit')) unit.textContent=panel?'cm':'%';
       $('nudge-label').textContent=panel?'Ajuste de 0,5 cm':'Ajuste fino';
-      const sideNote=isSleeve()?'Manga aberta. O eixo passa pelo centro do painel.':side==='front'?'Na frente, o lado direito da tela é o peito esquerdo de quem veste.':'Nas costas, o lado direito da tela é a direita de quem veste.';
+      const sideNote=side==='front'?'Na frente, o lado direito da tela é o peito esquerdo de quem veste.':'Nas costas, o lado direito da tela é a direita de quem veste.';
       $('measure-note').textContent=panel?'X positivo vai para a direita da vista. '+sideNote+' A altura e a largura mantêm a proporção.':'A altura e a largura mantêm a proporção.';
       const edges=$('edge-distances');display(edges,!!panel);
       if(panel) {
@@ -258,7 +233,7 @@
         const top=(box.y*height).toLocaleString('pt-BR',{maximumFractionDigits:2});
         const bottom=((1-box.y-box.h)*height).toLocaleString('pt-BR',{maximumFractionDigits:2});
         edges.textContent=outside?'A seleção ultrapassa os limites deste painel.':
-          'Topo da arte a '+top+' cm do ombro · Base a '+bottom+' cm '+(isSleeve()?'do punho':'da barra');
+          'Topo da arte a '+top+' cm do ombro · Base a '+bottom+' cm da barra';
         edges.classList.toggle('outside',outside);
       }
       for (const button of $('scope').children) button.setAttribute('aria-pressed', String(button.dataset.scope === scope));
@@ -286,7 +261,7 @@
     const note = document.createElement('span'); note.className = 'layer-note'; note.textContent = overrideFor(p.id) ? 'Com ajuste' : 'Base';
     b.append(im, name, note);
     b.onclick = e => {
-      pick([p.id], {toggle:multi || modifier(e), member:group ? p.id : null, center:true});
+      pick([p.id], {toggle:multi || modifier(e), member:group ? p.id : null});
       if (!e.detail) $('guides').focus({preventScroll:true});
     };
     return b;
@@ -294,15 +269,16 @@
 
   function updateHint() {
     if(mode==='orbit') { $('view-note').textContent='Gire a peça para conferir a aplicação. Ajuste as medidas no painel ou arraste a arte no modo 2D.';return; }
-    const view = mode==='photo' && scene?.technical ? 'Costas em desenho técnico. ' : '';
+    const view = mode==='photo' && side==='back' ? 'Vista traseira de referência. ' : '';
+    const navigation = 'Role ou faça pinça para ampliar. Arraste com Mover vista.';
     if (!baseLayers().length) {
-      $('view-note').textContent=view+'Adicione uma arte para posicioná-la nesta área.';
+      $('view-note').textContent=view+navigation;
       return;
     }
     const hint = multi ? 'Toque nos elementos para incluir ou retirar da seleção. Arraste para mover o conjunto.' :
       exactGroup() ? 'Arraste o grupo. Para editar só um elemento, selecione seu nome na lista.' :
       'Toque na estampa para selecionar e arraste para posicionar. O canto inferior ajusta o tamanho.';
-    $('view-note').textContent = view + hint + (zoom > 1 ? ' Arraste o fundo para percorrer a peça.' : '');
+    $('view-note').textContent = view + hint + ' ' + navigation;
   }
 
   function refreshPanel() {
@@ -320,7 +296,7 @@
       header.setAttribute('aria-pressed', String(group.layerIds.every(id=>selected.has(id))));
       header.textContent = group.name + ' · ' + group.layerIds.length;
       header.onclick = e => {
-        pick(group.layerIds, {toggle:multi || modifier(e), center:true});
+        pick(group.layerIds, {toggle:multi || modifier(e)});
         if (!e.detail) $('guides').focus({preventScroll:true});
       };
       list.append(header, ...order.filter(part=>byGroup.get(part.id) === group).map(part=>layerButton(part,group)));
@@ -403,17 +379,17 @@
     refreshPanel();
     try {
       if(mode!=='photo') {
-        const canvas=document.createElement('canvas');
-        canvas.id='preview';canvas.setAttribute('aria-label','Plano de aplicação em centímetros · '+faces[side]);
-        const fresh=window.SBFlatEditor.mount(canvas,{side,garment,panel:panelSize()});
+        const drawingSurface=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        drawingSurface.id='preview';drawingSurface.setAttribute('aria-label','Plano de aplicação em centímetros · '+faces[side]);
+        const fresh=window.SBFlatEditor.mount(drawingSurface,{side,garment,panel:panelSize()});
         if(mode==='orbit') {
           orbit ||= window.SBGarment3D.mount($('orbit-stage'),{onFallback:()=>setMode('flat')});
           await orbit.update({pkg,garment,side,grid});
         } else await fresh.set(drawing());
         if(ticket!==viewToken) return;
-        $('preview').replaceWith(canvas);scene=fresh;
+        $('preview').replaceWith(drawingSurface);scene=fresh;
         $('stage').setAttribute('aria-busy','false');display($('load'),false);
-        refreshPanel();focusZoom();return;
+        refreshPanel();return;
       }
       const photoFace=side==='back' ? 'back' : 'front';
       await window.SB_PREPARE_MEDIA(model, photoFace, garment);
@@ -421,8 +397,8 @@
       const plate = window.SB_PLATES(model, photoFace, garment);
       const canvas = document.createElement('canvas');
       canvas.id = 'preview';
-      canvas.setAttribute('aria-label',[plate.technical?'Desenho técnico':'Foto',faces[side],$('model').selectedOptions[0].text].join(' · '));
-      const fresh = await window.Mockup.mount(canvas, {plate:plate.src, mask:plate.mask, printMask:plate.printMask, projection:plate.projection, technical:plate.technical, garment, editSurface:side, deferFirstFrame:true});
+      canvas.setAttribute('aria-label',[plate.referenceBack?'Referência de estúdio':'Foto',faces[side],$('model').selectedOptions[0].text].join(' · '));
+      const fresh = await window.Mockup.mount(canvas, {plate:plate.src, mask:plate.mask, printMask:plate.printMask, projection:plate.projection, technical:plate.technical, referenceBack:plate.referenceBack, garment, editSurface:side, deferFirstFrame:true});
       if (ticket !== viewToken) return;
       fresh.setReference(physical()||null,photoFace,model);
       await fresh.set(drawing());
@@ -430,7 +406,7 @@
       $('preview').replaceWith(canvas);
       scene = fresh;
       $('stage').setAttribute('aria-busy', 'false'); display($('load'), false);
-      refreshPanel(); focusZoom(); queuePaint();
+      refreshPanel(); queuePaint();
     } catch (error) {
       if (ticket !== viewToken) return;
       if(mode==='orbit') { mode='flat'; await loadView(); feedback('O modo 2D está disponível neste navegador.'); return; }
@@ -496,10 +472,10 @@
         const box = $('selection').getBoundingClientRect();
         const within = selected.size && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
         if (!within) {
-          if (zoom > 1) {
-            drag = {pointer:e.pointerId,clientX:e.clientX,clientY:e.clientY,pan:true,panX,panY,tap:additive ? null : () => pick([])};
-            guides.setPointerCapture(e.pointerId); guides.focus({preventScroll:true}); e.preventDefault();
-          } else if (!additive) pick([]);
+          if (!additive) {
+            drag={pointer:e.pointerId,empty:true,clientX:e.clientX,clientY:e.clientY,tap:()=>pick([])};
+            guides.setPointerCapture(e.pointerId);
+          }
           return;
         }
         if (!additive) tap = () => pick([]);
@@ -514,11 +490,7 @@
       if (!scene || !drag || e.pointerId !== drag.pointer) return;
       if (!drag.moved && Math.hypot(e.clientX-drag.clientX,e.clientY-drag.clientY)<(e.pointerType === 'touch' ? 3 : 1.5)) return;
       drag.moved = true;
-      if (drag.pan) {
-        const r = guides.getBoundingClientRect();
-        panTo(drag.panX+(e.clientX-drag.clientX)*zoom/r.width,drag.panY+(e.clientY-drag.clientY)*zoom/r.height);
-        return;
-      }
+      if(drag.empty) return;
       const p = point(e), {origin,box,items,resize} = drag;
       let dest;
       if (resize) {
@@ -584,7 +556,7 @@
       side = 'front'; scope = 'base'; multi = false;
       isolated = layer.id; selected = new Set([layer.id]);
       if (changedSide) await loadView(true);
-      else { refreshPanel(); focusZoom(); queuePaint(); }
+      else { refreshPanel(); queuePaint(); }
       scheduleDraft();
       feedback('Assinatura inferior selecionada na frente da peça.');
     } catch (error) { feedback(error.message, true); }
@@ -610,7 +582,7 @@
     } catch { feedback('Este navegador não conseguiu guardar o padrão da assinatura.',true); }
   }
 
-  async function importFiles(files) {
+  async function importFiles(files, entry = null) {
     if (busy || !files.length) return;
     const target = side, accepted = [], errors = [], before = snapshot();
     const panel=panelSize(), aspect = panel ? panel.widthCm/panel.lengthCm : scene?.geometry.aspect || 1;
@@ -620,38 +592,45 @@
         try {
           if (isDrawing(file)) {
             feedback('Abrindo ' + file.name + '…');
-            const choice = await window.SBCorelImport.choose(file);
-            const elements = window.SBCorelImport.place(choice, aspect);
-            if (!elements.length) continue;
-            const next = snapshot().pkg, importedGroups = new Map();
-            const ids = elements.map(({image, position, sourceGroup}) => {
-              const id = api.addImage(next, image, target, position);
-              if (sourceGroup) {
-                if (!importedGroups.has(sourceGroup.key)) importedGroups.set(sourceGroup.key, {name:sourceGroup.name, ids:[]});
-                importedGroups.get(sourceGroup.key).ids.push(id);
+            const pages = await window.SBCorelImport.choose(file, {side:target,entry});
+            if (!pages.length) continue;
+            const next = snapshot().pkg, inserted = [];
+            for (const page of pages) {
+              const panel = physical() && api.panelFor(next,page.side);
+              const elements = window.SBCorelImport.place(page, panel ? panel.widthCm/panel.lengthCm : aspect, panel);
+              const importedGroups = new Map();
+              for (const {image, position, sourceGroup} of elements) {
+                const id = api.addImage(next, image, page.side, position);
+                if (sourceGroup) {
+                  if (!importedGroups.has(sourceGroup.key)) importedGroups.set(sourceGroup.key,{name:sourceGroup.name,ids:[]});
+                  importedGroups.get(sourceGroup.key).ids.push(id);
+                }
+                inserted.push({id,side:page.side});
               }
-              return id;
-            });
-            for (const group of importedGroups.values()) if (group.ids.length > 1) api.groupLayers(next,target,group.ids,group.name);
+              for (const group of importedGroups.values()) if (group.ids.length > 1) api.groupLayers(next,page.side,group.ids,group.name);
+            }
             if (pkg.name === 'Nova estampa' && !pkg.images.length) {
               const name = file.name.replace(/\.(?:cdr|svg)$/i, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 120);
               if (name) { next.name = name; $('package-name').value = name; }
             }
             pkg = next;
-            accepted.push(...ids);
+            accepted.push(...inserted);
             continue;
           }
           const image = await api.importImage(file);
           const width = Math.max(.001, Math.min(.34,.40*image.width/image.height/aspect));
-          accepted.push(api.addImage(pkg, image, target, {x:.5,y:.36+(accepted.length%4)*.055,w:width}));
+          accepted.push({id:api.addImage(pkg, image, target, {x:.5,y:.36+(accepted.length%4)*.055,w:width}),side:target});
         } catch (error) { errors.push(file.name + ' — ' + error.message); }
       }
       if (accepted.length) {
-        if (side === target) { isolated = null; selected = new Set(canvasUnit(accepted[0])); scope = 'base'; }
-        markChanged(before); refreshPanel(); queuePaint();
+        const first = accepted.find(p=>p.side===side) || accepted[0], changedSide = side !== first.side;
+        side = first.side; isolated = null; selected = new Set(canvasUnit(first.id)); scope = 'base';
+        markChanged(before);
+        if (changedSide) await loadView(true); else {refreshPanel(); queuePaint();}
       }
       const note = accepted.length === 1 ? '1 camada adicionada' : accepted.length + ' camadas adicionadas';
-      feedback([accepted.length ? note + ' à ' + faces[target] + '.' : '', ...errors].filter(Boolean).join(' '), !!errors.length);
+      const locations = [...new Set(accepted.map(p=>faces[p.side]))].join(' e ');
+      feedback([accepted.length ? note + ' · ' + locations + '.' : '', ...errors].filter(Boolean).join(' '), !!errors.length);
     } finally { setBusy(false); }
   }
 
@@ -674,7 +653,7 @@
         dialog.close();
         const bytes = Uint8Array.from(atob(entry.data), c => c.charCodeAt(0));
         const type = /\.svg$/i.test(entry.name) ? 'image/svg+xml' : 'application/vnd.corel-draw';
-        importFiles([new File([bytes], entry.name, {type})]);
+        importFiles([new File([bytes], entry.name, {type})],entry);
       };
       $('uniformes-grid').append(button);
     }
@@ -848,7 +827,7 @@
     };
     $('reference-form').onsubmit=async e=>{
       e.preventDefault();if(busy) return;
-      const next={garment,measured:true};
+      const next={...physical(),garment,measured:true};
       for(const [id,field] of Object.entries(refFields)) next[field]=$(id).valueAsNumber;
       const before=snapshot();
       try {
@@ -857,7 +836,16 @@
         feedback('Medidas da peça atualizadas. As artes conservam suas medidas em centímetros.');
       } catch(error) { feedback(error.message,true); }
     };
-    $('zoom').onclick = () => { zoom = zoom === 4 ? 1 : zoom * 2; focusZoom(); };
+    camera=window.SBViewCamera.bind($('stage'),$('plane'),$('pan-view'),{
+      onStart:()=>{drag=null;},
+      panBackground:(e,scale)=>{
+        if(scale<=1 || !scene || multi || modifier(e) || e.target.closest('#selection')) return false;
+        const r=$('selection').getBoundingClientRect();
+        if(selected.size && e.clientX>=r.left && e.clientX<=r.right && e.clientY>=r.top && e.clientY<=r.bottom) return false;
+        const p=point(e);
+        return !scene.hitLayer(p.px,p.py,p.unit*(e.pointerType==='touch'?4:1));
+      }
+    });
     window.addEventListener('resize', showSelection);
     matchMedia('(max-width:650px)').addEventListener('change',()=>{if(mode==='flat')loadView(true);});
     $('import').onclick = () => $('image-files').click();
@@ -953,7 +941,7 @@
         if(typeof draft.name==='string') pkg.name=draft.name;
         model=window.SB_MODELS.some(item=>item.id===draft.model)?draft.model:'male';
         garment=pkg.reference?.garment||draft.garment||'short';
-        side=pkg.sides[draft.side]?draft.side:'front';
+        side=draft.side==='back'?'back':'front';
         mode=physical() && ['flat','photo','orbit'].includes(draft.mode)?draft.mode:physical()?'flat':'photo';
         selected=new Set((draft.selected||[]).filter(id=>baseLayers().some(layer=>layer.id===id)));
         dirty=Boolean(draft.dirty);stateId=++revision;savedStateId=dirty?-1:stateId;

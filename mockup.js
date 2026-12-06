@@ -293,12 +293,14 @@
         const dv=atlas ? Math.max(.1/h,Math.hypot(atlas.vs[right]-v,atlas.vs[below]-v)) : 1/h;
         const dx=u-.5, xLine=Math.abs(dx-Math.round(dx/stepX)*stepX)/du;
         const yLine=Math.abs(v-Math.round(v/stepY)*stepY)/dv;
-        const center=Math.abs(dx)/du<1.8, distance=Math.min(xLine,yLine);
-        const opacity=clamp((center ? 2.6 : 1.65)-distance,0,1);
+        const center=Math.abs(dx)/du<1.65, distance=Math.min(xLine,yLine);
+        const opacity=clamp((center ? 2.0 : 1.45)-distance,0,1);
         if (!opacity) continue;
         const p=i*4;
-        pixels.data[p]=center?255:249; pixels.data[p+1]=center?169:242; pixels.data[p+2]=center?85:216;
-        pixels.data[p+3]=opacity*coverage*(center?.94:.76);
+        const lighting=shirt.shade[shirt.foldLight[(top+y)*shirt.width+left+x]];
+        // A weave guide receives the same softbox and cast shadows as the artwork.
+        pixels.data[p]=(center?232:202)*lighting; pixels.data[p+1]=(center?186:208)*lighting; pixels.data[p+2]=(center?118:206)*lighting;
+        pixels.data[p+3]=opacity*coverage*(center?.86:.71)*clamp(lighting,.40,1);
       }
     }
     ctx.putImageData(pixels,0,0);
@@ -652,7 +654,7 @@
       if (!Object.hasOwn(fabrics, config.fabric)) throw new Error('Cor de tecido inválida.');
       const synthetic = config.material === 'polyester' && (options.garment || config.garment || 'short') === 'short' && !options.technical;
       const backgroundKey = config.fabric + (synthetic ? '/polyester' : '/cotton');
-      if (!options.editSurface && !backgrounds.has(backgroundKey)) {
+      if (!backgrounds.has(backgroundKey)) {
         if (synthetic && !polyester) polyester = polyesterLighting(shirt);
         if (backgrounds.size >= 3) {
           const oldest = backgrounds.keys().next().value;
@@ -674,7 +676,7 @@
         if (signature) add('signature', signature, layoutFrame(signature, 1, layout.signature), config.ink);
         if (motif) add('motif', motif, layoutFrame(motif, config.scale, { ...(layout ? layout.motif : placement), ...placementOverrides, ...print.placement }), config.ink);
       }
-      ctx.drawImage(options.editSurface ? plate : backgrounds.get(backgroundKey), 0, 0);
+      ctx.drawImage(backgrounds.get(backgroundKey), 0, 0);
       if (options.editSurface && config.grid) {
         if (!gridOverlay) {
           const panel=editSleeve && physicalReference ? {widthCm:physicalReference.sleeveWidthCm,lengthCm:physicalReference.sleeveLengthCm} : physicalReference;
@@ -704,7 +706,7 @@
     }
 
     if (!options.deferFirstFrame) await set({});
-    return { set, setReference, toPanel, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer, technical:Boolean(options.technical),
+    return { set, setReference, toPanel, cancelPending: () => { ++sequence; }, exportBlob, geometry, bounds, onFabric, project, unproject, viewBounds, hitLayer, technical:Boolean(options.technical),referenceBack:Boolean(options.referenceBack),
       designPoint:projection?.designPoint, photoWidth:projection?.widthAt };
   }
 

@@ -7,6 +7,7 @@
   const clean = name => String(name || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 240);
 
   const partLimit = 128;
+  const emptyPage = () => Object.assign(Error('Esta página não contém arte visível.'), {code:'EMPTY_PAGE'});
 
   function candidates(root) {
     let nodes = graphics(root);
@@ -55,7 +56,7 @@
         if (Number.isFinite(reach)) pad = Math.max(pad, reach);
       }
       if (root.querySelector('filter')) pad = Math.max(pad, Math.max(width, height) * .25);
-      if (!(width > 0 || height > 0 || pad > 0)) throw Error('Esta página do CorelDRAW está vazia.');
+      if (!(width > 0 || height > 0 || pad > 0)) throw emptyPage();
       return { x:x-pad, y:y-pad, w:width+2*pad, h:height+2*pad };
     } finally { root.remove(); wrapper.remove(); }
   }
@@ -65,6 +66,7 @@
       node.getAttributeNS('http://www.inkscape.org/namespaces/inkscape', 'label') || metadata?.layerNames?.[index];
     const id = node.getAttribute('id');
     if (clean(given)) return clean(given);
+    if (node.localName === 'text' && clean(node.textContent)) return clean(node.textContent);
     if (id && !/^(?:Layer|Group|path|g|svg|rect|image)[-_\d]+$/i.test(id)) return clean(id);
     return (node.localName === 'g' ? 'Camada ' : 'Elemento ') + (index + 1);
   }
@@ -190,6 +192,16 @@
     const blob = window.SBPackage.safeSvg(bytes, {embeddedRaster:true});
     const doc = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml');
     const root = doc.documentElement, nodes = candidates(root);
+    // libcdr exports inch-sized pages with coordinates in PostScript points.
+    // Other Corel SVG exports also use mm or cm. A pixel-only canvas has no
+    // reliable physical size, so it retains the original free-placement behavior.
+    const original = new DOMParser().parseFromString(svg,'image/svg+xml').documentElement;
+    const units = {in:2.54, cm:1, mm:.1, pt:2.54/72, pc:2.54/6};
+    const paper = ['width','height'].map(key => {
+      const value = /^([\d.]+)\s*(in|cm|mm|pt|pc)$/i.exec((original.getAttribute(key) || '').trim());
+      return value ? Number(value[1])*units[value[2].toLowerCase()] : 0;
+    });
+    const paperBox = (original.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
     const view = isSvg ? {w:Number(root.getAttribute('width')), h:Number(root.getAttribute('height'))} : measure(root);
     let count = nodes.length;
     const children = nodes.map(node => {
@@ -208,12 +220,27 @@
     let wholeCanvas, proof;
     try {
       const area = await paint(root, surface);
-      if (!area) throw Error('Esta página não contém arte visível.');
+      if (!area) throw emptyPage();
       wholeCanvas = crop(surface, area);
       const name = clean(String(fileName || '').replace(/\.(?:cdr|svg)$/i, '')) || 'Arte';
       const whole = imageAsset(wholeCanvas, name, root, area);
+      let paperArt;
+      if (isSvg && paper.every(n => n > 0)) {
+        paperArt = {pageWidthCm:paper[0], pageLengthCm:paper[1],
+          leftCm:area.x*paper[0]/width, topCm:area.y*paper[1]/height,
+          widthCm:area.w*paper[0]/width, heightCm:area.h*paper[1]/height};
+      } else if (paper.every(n => n > 0) && paperBox.length === 4 && paperBox[2] > 0 && paperBox[3] > 0) {
+        const factor = Math.min(width/view.w, height/view.h);
+        const unitX = paper[0]/paperBox[2], unitY = paper[1]/paperBox[3];
+        paperArt = {
+          pageWidthCm:paper[0], pageLengthCm:paper[1],
+          leftCm:(view.x-paperBox[0]+(area.x-(width-view.w*factor)/2)/factor)*unitX,
+          topCm:(view.y-paperBox[1]+(area.y-(height-view.h*factor)/2)/factor)*unitY,
+          widthCm:area.w*unitX/factor, heightCm:area.h*unitY/factor
+        };
+      }
       const parts = [], objects = [];
-      if (!nodes.length) return {whole, parts, objects, canExpand:false};
+      if (!nodes.length) return {whole, paperArt, parts, objects, canExpand:false};
       proof = canvas(area.w, area.h);
       const proofCtx = proof.getContext('2d', {willReadFrequently:true});
       let totalBytes = whole.src.length + whole.svg.length, objectBytes = 0, valid = true, canExpand = false;
@@ -242,8 +269,8 @@
           }
         } finally { part.width = 0; }
       });
-      if (!valid || !parts.length || !sameInk(wholeCanvas, proof)) return {whole, parts:[], objects:[], canExpand:false};
-      return {whole, parts:parts.length > 1 ? parts : [], objects:objects.length > parts.length ? objects : [], canExpand};
+      if (!valid || !parts.length || !sameInk(wholeCanvas, proof)) return {whole, paperArt, parts:[], objects:[], canExpand:false};
+      return {whole, paperArt, parts:parts.length > 1 ? parts : [], objects:objects.length > parts.length ? objects : [], canExpand};
     } finally {
       surface.width = 0;
       if (wholeCanvas) wholeCanvas.width = 0;
