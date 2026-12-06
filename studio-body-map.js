@@ -1,0 +1,167 @@
+// Torso seams traced on the photographic plates. Coordinates use a 360 x 240
+// survey of the whole photo, independent of the garment cutout or preview size.
+(() => {
+  'use strict';
+
+  // Each transverse row is [left seam X/Y, centre of the garment X/Y, right seam X/Y].
+  // The top is the shoulder datum of the flat pattern. The neckline, hands, hair and
+  // hood can obscure it. The hem follows the fabric, including the tucked/pulled side.
+  const front = {
+    male: {
+      short: [[120,44,179,26,236,44],[124,67,179,65,233,67],[126,109,179,108,230,109],
+        [123,152,179,152,233,152],[121,189,179,190,234,189],[121,221,179,223,235,221]],
+      long: [[122,44,179,26,237,44],[126,68,179,65,232,68],[129,108,179,108,229,108],
+        [128,152,179,152,229,152],[125,189,179,190,232,189],[124,221,179,223,234,221]],
+      jacket: [[122,43,180,26,235,43],[127,67,179,65,232,67],[129,109,179,108,230,109],
+        [125,151,179,151,231,151],[121,187,179,188,235,187],[125,220,179,221,232,220]]
+    },
+    'male-left': {
+      short: [[135,51,165,24,223,48],[131,67,159,64,203,63],[130,109,154,107,205,105],
+        [128,151,153,151,209,150],[126,187,155,188,210,188],[126,219,157,222,211,222]],
+      long: [[135,51,165,24,222,47],[131,67,159,64,203,63],[133,109,154,107,205,105],
+        [131,151,153,151,208,150],[129,187,155,188,208,188],[127,219,157,222,210,221]],
+      jacket: [[132,50,165,24,224,52],[128,66,157,63,207,63],[129,106,152,105,201,104],
+        [125,147,152,148,206,148],[125,183,154,184,210,184],[130,213,157,216,210,215]]
+    },
+    female: {
+      short: [[140,98,174,85,215,98],[141,114,171,114,211,115],[145,144,172,145,213,146],
+        [143,174,173,176,215,177],[136,201,176,203,222,204],[134,220,179,228,227,223]],
+      long: [[140,98,174,85,215,98],[141,114,171,114,212,115],[144,144,172,145,213,146],
+        [143,175,173,177,215,178],[137,201,176,204,223,205],[134,222,179,228,227,223]],
+      jacket: [[140,98,174,84,215,97],[140,113,172,112,215,114],[143,142,170,143,213,144],
+        [141,172,170,174,214,175],[136,199,171,200,222,201],[135,218,172,224,224,220]]
+    },
+    'female-right': {
+      short: [[139,79,176,69,215,81],[144,96,177,97,214,98],[144,126,176,127,206,128],
+        [138,156,173,157,204,159],[132,183,170,184,209,185],[130,200,168,206,210,205]],
+      long: [[139,79,176,69,215,81],[143,96,177,97,214,98],[143,126,176,127,206,128],
+        [138,156,173,157,204,159],[132,183,170,184,209,185],[130,200,168,206,210,204]],
+      jacket: [[139,79,178,68,216,81],[144,95,178,95,215,97],[144,124,177,125,207,127],
+        [138,153,176,155,205,157],[132,179,175,180,209,182],[130,198,173,202,211,200]]
+    },
+    'photo-one': {
+      short: [[149,76,186,63,215,73],[151,88,188,86,214,85],[153,114,188,112,213,111],
+        [150,139,187,137,213,131],[147,160,184,159,215,145],[144,176,180,178,215,154]],
+      long: [[148,76,186,63,215,73],[151,88,188,86,214,85],[152,114,188,112,212,111],
+        [149,139,187,137,212,131],[145,160,184,159,215,145],[144,174,180,177,215,154]],
+      jacket: [[147,75,186,62,216,73],[150,87,187,85,215,85],[151,112,188,110,212,110],
+        [148,136,187,134,211,129],[145,157,184,155,213,142],[144,174,180,174,214,153]]
+    },
+    'photo-two': {
+      short: [[145,84,181,70,209,84],[155,92,190,95,209,97],[152,119,194,121,214,122],
+        [147,147,193,148,208,150],[141,168,191,172,209,173],[142,194,189,193,210,190]],
+      long: [[145,84,181,70,210,84],[155,92,190,95,210,97],[153,119,194,121,213,122],
+        [149,147,193,148,208,150],[143,168,191,172,209,173],[141,194,189,193,210,190]],
+      jacket: [[144,85,181,69,210,84],[153,92,190,94,209,96],[155,117,193,119,211,120],
+        [144,144,192,147,210,148],[140,166,191,171,211,172],[142,190,189,192,210,190]]
+    }
+  };
+
+  // Fraction of the print panel actually facing the camera. On the turned poses
+  // the far side disappears beyond the outline; the side seam on the near side
+  // is still visible. Back shots reverse the turn.
+  const rotations = {
+    male: [0, 0], 'male-left': [-34, 34], female: [-10, 8],
+    'female-right': [0, 2], 'photo-one': [3, -3], 'photo-two': [24, -23]
+  };
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+  function rearRows(definition) {
+    const middle = definition?.u.indexOf(.5);
+    if (!(middle >= 0)) return null;
+    // Every rear photograph already carries individual shoulder, armhole, waist
+    // and hem landmarks; in particular use the CUT's outline at the hood and hem.
+    return definition.points.map(row => [row[0], row[middle], row[row.length-1]]
+      .flatMap(([x,y]) => [360*x, 240*y]));
+  }
+
+  // Monotone cubic easing across the ribcage: at the centre both halves have the
+  // same physical tangent. Their endpoints are the photographed side seams. A
+  // flat badge at the sternum therefore keeps its proportions and text turns
+  // progressively away from the camera towards either armhole.
+  function wrap(q, tangent) {
+    const flat = .13;
+    if (q <= flat) return tangent*q;
+    const rest = 1-tangent*flat, w=(q-flat)/(1-flat);
+    const a=tangent*(1-flat)/rest, b=clamp(3-2*a,.12,1.2);
+    return tangent*flat + rest*w*(a+w*(3-2*a-b+w*(a+b-2)));
+  }
+
+  // Shape-preserving splines between the measured rows. A narrowing waist or
+  // a raised hem must not cause a kink through text or overshoot a side seam.
+  function interpolateRows(levels, rows) {
+    const secants = rows.slice(1).map((row,i) =>
+      row.map((value,k) => (value-rows[i][k])/(levels[i+1]-levels[i])));
+    const slopes = rows.map((row,i) => row.map((_,k) => {
+      if (i===0) return secants[0][k];
+      if (i===rows.length-1) return secants[i-1][k];
+      const before = secants[i-1][k], after = secants[i][k];
+      return before*after > 0 ? 2*before*after/(before+after) : 0;
+    }));
+    const v = [], samples=[];
+    for (let i=0;i<rows.length-1;i++) {
+      const span=levels[i+1]-levels[i];
+      for (let n=0;n<3;n++) {
+        const t=n/3, h=t*t*(3-2*t);
+        v.push(levels[i]+t*span);
+        samples.push(rows[i].map((a,k) => a*(1-h)+rows[i+1][k]*h +
+          span*t*(1-t)*((1-t)*slopes[i][k]-t*slopes[i+1][k])));
+      }
+    }
+    v.push(1);samples.push(rows[rows.length-1]);
+    return {v,samples};
+  }
+
+  // Use centimetres along the pictured centreline. Some rear reference rows are
+  // crowded near the neck for tracing; their spacing is not a physical ruler.
+  function measuredLevels(rows) {
+    let total = 0;
+    const distances = rows.map((row,i) => {
+      if (i) total += Math.hypot(row[2]-rows[i-1][2], row[3]-rows[i-1][3]);
+      return total;
+    });
+    return distances.map(distance => distance/total);
+  }
+
+  function create(_shirt, geometry, options, model, face) {
+    if (options.technical || !Object.hasOwn(front, model)) return null;
+    const back = face === 'back', cut = options.garment || 'short';
+    const rows = back ? rearRows(options.projection) : front[model][cut];
+    if (!rows) return null;
+    const {v, samples} = interpolateRows(measuredLevels(rows), rows);
+    const yaw = rotations[model][back ? 1 : 0];
+    const hidden = Math.abs(yaw)/180;
+    const start = yaw < 0 ? hidden : 0, end = yaw > 0 ? 1-hidden : 1;
+    const u = Array.from({length:17}, (_,i) =>
+      i < 8 ? start + (.5-start)*i/8 : .5 + (end-.5)*(i-8)/8);
+    const top = rows[0], hem = rows[rows.length-1];
+    // One horizontal centimetre at the sternum uses the local vertical scale
+    // and the actual project measurements; take yaw into account only once.
+    const bodyAspect = Number.isFinite(options.bodyAspect) && options.bodyAspect>0 ? options.bodyAspect : 52/72;
+    const length = Math.hypot(hem[2]-top[2],hem[3]-top[3]);
+    const horizontalScale = bodyAspect*Math.cos(yaw*Math.PI/180);
+    const points = samples.map(([lx,ly,cx,cy,rx,ry], j) => {
+      const lo=Math.max(0,j-1), hi=Math.min(samples.length-1,j+1);
+      const scale=Math.hypot(samples[hi][2]-samples[lo][2],samples[hi][3]-samples[lo][3])/(v[hi]-v[lo]);
+      const chestTangent = clamp(scale,.80*length,1.20*length)*horizontalScale;
+      const slope = clamp((ry-ly)/(rx-lx), -.14, .14);
+      return u.map(s => {
+        const left = s < .5, distance = left ? cx-lx : rx-cx;
+        const half = left ? .5-start : end-.5;
+        const q = Math.abs(s-.5) / half;
+        const progress = wrap(q, clamp(chestTangent*half/distance, .7, 2.2));
+        const dx = (left ? -1 : 1)*distance*progress;
+        const edgeY = left ? ly : ry;
+        let y = cy + slope*dx + (edgeY-cy-slope*(left ? lx-cx : rx-cx))*progress*progress;
+        if (!back && model === 'photo-two' && s<.5 && v[j]>.64) {
+          // The lifting front hem is plainly visible over the walking model's jeans.
+          const lift = cut === 'jacket' ? 2.3 : 5.8;
+          y -= lift*((v[j]-.64)/.36)**2 * Math.sin(Math.PI*q)**2;
+        }
+        return [(cx+dx)/360, y/240];
+      });
+    });
+    return window.GarmentProjection.create({u,v,points}, geometry);
+  }
+  window.SBStudioBodyMap = Object.freeze({create});
+})();

@@ -52,10 +52,10 @@
     if(side==='back') {
       const back=rearPlates[id+'/'+wear];
       if(!back) throw new Error('A referência de costas ainda não carregou.');
-      return {...back,background:back.src,technical:false};
+      return {...back,background:back.src,technical:false,studioRegistration:true};
     }
     const plate=window.SB_MEDIA?.[id+'/'+wear];
     if(!plate?.src) throw new Error('Não foi possível abrir a foto desta peça.');
-    return {...plate,technical:false};
+    return {...plate,technical:false,studioRegistration:true};
   };
 })();

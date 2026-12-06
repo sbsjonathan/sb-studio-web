@@ -286,7 +286,7 @@
   function photoGrid(shirt, projection, panel, sleeve) {
     const {left,top,w,h} = shirt;
     const ctx = surface(w,h), pixels = ctx.createImageData(w,h);
-    const atlas = projection?.raster(), mask = sleeve ? shirt.mask : shirt.printMask;
+    const atlas = projection?.raster(), mask = sleeve ? shirt.mask : (shirt.bodyInkMask || shirt.printMask);
     const stepX = panel ? 5/panel.widthCm : .1, stepY = panel ? 5/panel.lengthCm : .1;
     for (let y=0;y<h;y++) {
       for (let x=0;x<w;x++) {
@@ -334,7 +334,7 @@
     const { w, h, center, top, radiusX, halfWidth, box, atlas } = frame;
     // The historical ink mask isolates the body panel. A sleeve has its
     // own registered surface, clipped by the photograph's actual cloth mask.
-    const inkMask = frame.sleeve ? shirt.mask : shirt.printMask;
+    const inkMask = frame.sleeve ? shirt.mask : (shirt.bodyInkMask || shirt.printMask);
     const atlasLeft = shirt.left + (frame.inkOffset?.x || 0), atlasTop = shirt.top + (frame.inkOffset?.y || 0);
     const { width: sampleW, height: sampleH, data: pixels } = sprite;
     const scaleX = sampleW / w, scaleY = sampleH / h;
@@ -362,24 +362,35 @@
       let i = y * stride + x0;
       let out = (y - y0) * patch.width * 4;
       for (let x = x0; x < x1; x++, i++, out += 4) {
-        if (!inkMask[i]) continue;
-        const xL = Math.max(0, x - radius), xR = Math.min(stride - 1, x + radius);
-        const yT = Math.max(0, y - radius), yB = Math.min(shirt.height - 1, y + radius);
-        const slopeX = (light[y * stride + xR] - light[y * stride + xL]) / shirt.reference;
-        const slopeY = (light[yB * stride + x] - light[yT * stride + x]) / shirt.reference;
+        const coverage = frame.useSleeveMask ? Math.max(0, shirt.mask[i] - shirt.printMask[i]) : inkMask[i];
+        if (!coverage) continue;
         const col = x - atlasLeft, row = y - atlasTop;
         if (atlas && (col < 0 || col >= shirt.w || row < 0 || row >= shirt.h)) continue;
         const pos = row * shirt.w + col;
-        const localX = atlas ? (atlas.us[pos] - box.x) / box.w * w - .5 : sourceX[x - x0];
-        const localY = atlas ? (atlas.vs[pos] - box.y) / box.h * h - .5 : y - top;
-        let u = localX + clamp(slopeX, -.7, .7) * shirt.w * .008;
-        let v = localY + clamp(slopeY, -.7, .7) * shirt.w * .005;
-        if (scaledSample) {
-          if (!(u >= 0 && u < w && v >= 0 && v < h)) continue;
-          u = clamp((u + .5) * scaleX - .5, 0, sampleW - 1);
-          v = clamp((v + .5) * scaleY - .5, 0, sampleH - 1);
+        let u, v;
+        if (frame.registeredCloth) {
+          // Adjacent pieces of artwork sample the exact same point on the cloth.
+          // Photography supplies the fold shading, including across separated letters.
+          const s = (atlas.us[pos] - box.x) / box.w, t = (atlas.vs[pos] - box.y) / box.h;
+          if (!(s >= 0 && s < 1 && t >= 0 && t < 1)) continue;
+          u = clamp(s * sampleW - .5, 0, sampleW - 1);
+          v = clamp(t * sampleH - .5, 0, sampleH - 1);
+        } else {
+          const xL = Math.max(0, x - radius), xR = Math.min(stride - 1, x + radius);
+          const yT = Math.max(0, y - radius), yB = Math.min(shirt.height - 1, y + radius);
+          const slopeX = (light[y * stride + xR] - light[y * stride + xL]) / shirt.reference;
+          const slopeY = (light[yB * stride + x] - light[yT * stride + x]) / shirt.reference;
+          const localX = atlas ? (atlas.us[pos] - box.x) / box.w * w - .5 : sourceX[x - x0];
+          const localY = atlas ? (atlas.vs[pos] - box.y) / box.h * h - .5 : y - top;
+          u = localX + clamp(slopeX, -.7, .7) * shirt.w * .008;
+          v = localY + clamp(slopeY, -.7, .7) * shirt.w * .005;
+          if (scaledSample) {
+            if (!(u >= 0 && u < w && v >= 0 && v < h)) continue;
+            u = clamp((u + .5) * scaleX - .5, 0, sampleW - 1);
+            v = clamp((v + .5) * scaleY - .5, 0, sampleH - 1);
+          }
+          if (!(u >= -1 && v >= -1 && u < sampleW && v < sampleH)) continue;
         }
-        if (!(u >= -1 && v >= -1 && u < sampleW && v < sampleH)) continue;
 
         // Bilinear sampling in premultiplied color keeps fine lettering and transparent edges clean.
         const ix = Math.floor(u), iy = Math.floor(v), fx = u - ix, fy = v - iy;
@@ -407,7 +418,7 @@
         output[out] = r * shade;
         output[out + 1] = g * shade;
         output[out + 2] = b * shade;
-        output[out + 3] = .97 * alpha * inkMask[i];
+        output[out + 3] = .97 * alpha * coverage;
       }
     }
     ctx.putImageData(patch, 0, 0);
@@ -435,6 +446,9 @@
       if (printMask.naturalWidth !== w || printMask.naturalHeight !== h) throw new Error('A máscara da estampa não corresponde à foto.');
       const coverage = readImage(printMask, w, h).data;
       shirt.printMask = Uint8Array.from(shirt.mask, (alpha, i) => Math.round(alpha * coverage[i*4] * coverage[i*4+3] / 65025));
+    }
+    if (options.studioRegistration) {
+      shirt.bodyInkMask = window.SBStudioInkMask.apply(shirt, options.model, options.side, options.garment);
     }
     const placement = { centerX: .5, centerY: .39, width: .50, maxHeight: .395, wrap: true };
     const placementOverrides = { ...window.MOCKUP_PLACEMENT, ...options.placement };
@@ -468,16 +482,24 @@
     let pending = Promise.resolve();
     let state = { fabric: 'black', material: 'cotton', print: null, ink: 'original', scale: 1 };
 
-    function mapFor(face = options.side || 'front', model = options.model) {
-      const key = face + '/' + model;
+    function mapFor(face = options.side || 'front', model = options.model, reference = physicalReference) {
+      let settings = options, key = face + '/' + model;
+      if (options.studioRegistration && reference) {
+        const sameSleeve = (reference.garment === 'short') === (options.garment === 'short');
+        const sleeveLength = sameSleeve ? reference.sleeveLengthCm : options.garment === 'short' ? 20 : 60;
+        const bodyAspect = reference.widthCm / reference.lengthCm;
+        const sleeveAspect = reference.sleeveWidthCm / sleeveLength;
+        settings = {...options, bodyAspect, sleeveAspect};
+        key += '/' + bodyAspect + '/' + sleeveAspect;
+      }
       if (!physicalMap || mapKey !== key) {
-        physicalMap = window.SBPhysicalProjection.create(shirt, geometry, photoProjection, options, model, face);
+        physicalMap = window.SBPhysicalProjection.create(shirt, geometry, photoProjection, settings, model, face);
         mapKey = key;
       }
       return physicalMap;
     }
     function setReference(reference, face, model) {
-      const next = reference ? mapFor(face,model).body : photoProjection;
+      const next = reference ? mapFor(face,model,reference).body : photoProjection;
       if (next !== projection || reference !== physicalReference) {
         overlays.clear();
         gridOverlay=null;
@@ -489,7 +511,7 @@
     function toPanel(layer, reference, face, model) {
       // Catalogue art is still stored in historical photo coordinates. Lift its
       // visible centre and apparent width onto the measured reference panel.
-      const body = mapFor(face,model).body;
+      const body = mapFor(face,model,reference).body;
       const source = photoProjection?.project(layer.x,layer.y) || identity(layer.x,layer.y);
       const center = body.unproject(source.x,source.y);
       const w = layer.w, h = layer.h || w*aspect/aspectOf(layer);
@@ -560,14 +582,21 @@
       return { x: x - width / 2, y: y - height / 2, w: width, h: height };
     }
 
-    function projectedFrame(box, map = projection, samplingAspect = aspect) {
+    function projectedFrame(box, map = projection, samplingAspect = aspect, artAspect) {
       const view = map.viewBounds(box);
-      const width = Math.max(1, Math.round(shirt.h * samplingAspect * box.w));
-      const height = Math.max(1, Math.round(shirt.h * box.h));
+      let width = Math.max(1, Math.round(shirt.h * samplingAspect * box.w));
+      let height = Math.max(1, Math.round(shirt.h * box.h));
+      const registeredCloth = Boolean(options.studioRegistration && physicalReference);
+      if (registeredCloth && artAspect > 0) {
+        const longest = Math.max(width, height, view.w * shirt.w, view.h * shirt.h);
+        width = Math.max(1, Math.ceil(longest * Math.min(1, artAspect)));
+        height = Math.max(1, Math.ceil(longest * Math.min(1, 1 / artAspect)));
+      }
       return {
         w: width, h: height, center: shirt.left + (view.x + view.w / 2) * shirt.w,
         top: Math.floor(shirt.top + view.y * shirt.h), halfWidth: view.w * shirt.w / 2,
         viewHeight: Math.ceil(view.h * shirt.h) + 1, box,
+        registeredCloth, useSleeveMask:map.useSleeveMask,
         atlas: map.inkRaster ? map.inkRaster() : map.raster(), inkOffset:map.inkOffset?.(box)
       };
     }
@@ -575,9 +604,9 @@
     function layerFrame(layer) {
       const box = bounds(layer);
       if (physicalReference && (layer.surface === 'leftSleeve' || layer.surface === 'rightSleeve')) {
-        return {...projectedFrame(box,physicalMap.sleeve(layer.surface),layer.panelAspect),sleeve:true};
+        return {...projectedFrame(box,physicalMap.sleeve(layer.surface),layer.panelAspect,layer.aspect),sleeve:true};
       }
-      if (projection) return projectedFrame(box);
+      if (projection) return projectedFrame(box, projection, aspect, layer.aspect);
       const width = Math.max(1, Math.round(shirt.w * box.w));
       return { w: width, h: Math.max(1, Math.round(shirt.h * box.h)), center: shirt.left + (box.x + box.w / 2) * shirt.w, top: Math.round(shirt.top + box.y * shirt.h), radiusX: 0, halfWidth: width / 2 };
     }

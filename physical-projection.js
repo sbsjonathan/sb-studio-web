@@ -56,6 +56,14 @@
     return window.GarmentProjection.create({u,v,points},geometry);
   }
   function create(shirt, geometry, registration, options, model, face) {
+    if (options.studioRegistration) {
+      const body = window.SBStudioBodyMap.create(shirt, geometry, options, model, face);
+      const sleeves = new Map();
+      return {body, sleeve(surface) {
+        if (!sleeves.has(surface)) sleeves.set(surface, window.SBStudioSleeveMap.create(shirt, geometry, options, model, face, surface));
+        return sleeves.get(surface);
+      }};
+    }
     const rig = poses[model];
     const yaw = (window.SB_MODELS?.find(p => p.id === model)?.yaw || 0) * Math.PI / 180;
     const technical = Boolean(options.technical), long = options.garment !== 'short' && Boolean(options.garment);
