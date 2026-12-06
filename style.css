@@ -115,15 +115,13 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .swipe-note .ico{width:16px;height:16px;color:#635e53}
 .cards{display:flex;gap:12px;overflow-x:auto;scrollbar-width:none;user-select:none;touch-action:pan-y;padding:3px 3px 5px;margin:-3px -3px 0}
 .cards::-webkit-scrollbar{display:none}
-.art-card{--tile:#413b38;--tint:#766353;position:relative;display:block;padding:0;text-align:left;border:1px solid #d4cdc1;background:#fffefa;border-radius:11px;overflow:hidden;min-width:0;flex:1 0 0;color:var(--ink);touch-action:pan-y;transition:border-color .16s}
+.art-card{position:relative;display:block;padding:0;text-align:left;border:1px solid #d4cdc1;background:#fffefa;border-radius:11px;overflow:hidden;min-width:0;flex:1 0 0;color:var(--ink);touch-action:pan-y;transition:border-color .16s}
 .art-card:hover{border-color:#95816d}
 .art-card[aria-pressed=true]{border-color:var(--accent)}
-.art-face{height:clamp(79px,7.2vw,120px);position:relative;display:flex;justify-content:center;align-items:center;background:radial-gradient(ellipse at 33% -40%,var(--tint),transparent 83%),var(--tile);isolation:isolate;overflow:hidden}
-.art-face::before{content:"";position:absolute;inset:0;opacity:.14;background-image:repeating-linear-gradient(17deg,transparent 0 2px,#ffffff44 2.5px,transparent 3px),repeating-linear-gradient(103deg,transparent 0 1px,#0009 1.5px,transparent 2.5px);pointer-events:none}
-.art-face img{display:block;width:68%;height:70%;object-fit:contain;pointer-events:none;filter:brightness(0) invert(.93);position:relative}
-.art-card[data-art=restore] img{height:79%}
-.art-card[data-art=sinal] img{height:67%}
-.art-card[data-art=apple] img{height:66%}
+.art-face{height:clamp(79px,7.2vw,120px);position:relative;display:flex;justify-content:center;align-items:center;background:#666a65;overflow:hidden}
+.art-card[data-art="uniforme-02"] .art-face{background:#353935}
+.art-card:is([data-art="uniforme-06"],[data-art="uniforme-07"]) .art-face{background:#969991}
+.art-face img{display:block;width:68%;height:70%;object-fit:contain;pointer-events:none;position:relative}
 .art-foot{display:flex;align-items:center;gap:7px;justify-content:space-between;min-height:40px;padding:9px 12px;font-size:13px;font-weight:550}
 .card-check{width:16px;height:16px;display:grid;place-items:center;border-radius:50%;border:1px solid #a49783}
 .card-check .ico{display:none;width:11px;height:11px;stroke-width:2.8}

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const catalog = [...window.PRINT_CATALOG];
+  const catalog = [...window.SBUniformCatalog.entries];
   const fabrics = [
     { id: 'black', name: 'Preto', color: '#202123' },
     { id: 'white', name: 'Branca', color: '#f2f1ee' },
@@ -15,31 +15,29 @@
     { id: '#f08a51', name: 'Laranja' },
     { id: '#7da2d9', name: 'Azul' }
   ];
-  const tileColors = {
-    frase:['#4a413b','#83705e'], apple:['#394347','#667b82'],
-    restore:['#4c3d39','#84655d'], sinal:['#404339','#73765d']
-  };
   const models = window.SB_MODELS;
   const garments = {short:'Manga curta',long:'Manga longa',jacket:'Casaco'};
   const materials = {cotton:'Algodão',polyester:'Poliéster'};
-  const base = {print:'frase',fabric:'black',ink:'#f5f1ea',model:'female',side:'front',garment:'short',material:'cotton',shortMaterial:'cotton'};
+  const base = {print:catalog[0].id,fabric:'black',ink:'original',model:'female',side:'front',garment:'short',material:'cotton',shortMaterial:'cotton'};
   const storageKey = 'sb-studio-uniformes-v2';
   const state = {...base};
   const preset = () => models.find(item=>item.id===state.model);
   const effectiveMaterial = () => state.garment==='short' ? state.material : 'cotton';
-  const layoutBody = () => preset().body + (state.garment==='short' ? '' : '-'+state.garment);
   let renderer, pendingPresentation, renderRequest=0, plateRequest=0, scheduled=false, toastTimer, exporting=false;
-  let swipeUntil=0, legacyScale=1, savedLayouts={}, choices={};
+  let swipeUntil=0, savedSettings={};
   let wantedPrint, activePackage;
   let photoLayers=[];
   const icon = name => '<svg class="ico" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   const colorValid = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
   const hasPrint = id => catalog.some(item=>item.id===id);
+  const printName = art => art.code ? art.code+' · '+art.name : art.name;
   try {
     const raw=localStorage.getItem(storageKey);
     const saved=JSON.parse(raw || localStorage.getItem('trama-studio-uniformes-v1') || '{}');
-    wantedPrint=saved.print;
-    if(hasPrint(saved.print)) state.print=saved.print;
+    savedSettings=saved;
+    const formerPrint={restore:'uniforme-01',apple:'uniforme-02',frase:'uniforme-03',sinal:'uniforme-05'};
+    wantedPrint=Object.hasOwn(formerPrint,saved.print) ? formerPrint[saved.print] : saved.print;
+    if(hasPrint(wantedPrint)) state.print=wantedPrint;
     if(fabrics.some(item=>item.id===saved.fabric)) state.fabric=saved.fabric;
     if(saved.ink==='original' || colorValid(saved.ink)) state.ink=saved.ink;
     if(models.some(m=>m.id===saved.model)) state.model=saved.model;
@@ -48,18 +46,16 @@
     state.shortMaterial=Object.hasOwn(materials,saved.shortMaterial) ? saved.shortMaterial : state.material;
     if(state.garment!=='short') state.material='cotton';
     if(saved.side==='back') state.side='back';
-    if(saved.layouts && typeof saved.layouts==='object') savedLayouts=saved.layouts;
-    if(saved.choices && typeof saved.choices==='object') choices=saved.choices;
-    if(!raw && Number.isInteger(saved.size)) legacyScale=Math.min(130,Math.max(60,saved.size))/100;
   } catch {}
   window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'));
   function persist(){
-    try {localStorage.setItem(storageKey,JSON.stringify({...state,layouts:savedLayouts,choices}));} catch {}
+    try {localStorage.setItem(storageKey,JSON.stringify({...savedSettings,...state}));} catch {}
   }
   function queuePaint(){
+    if(!renderer || activePackage?.id!==state.print) return;
     ++renderRequest;
-    renderer?.cancelPending();
-    if(renderer && !scheduled){scheduled=true;requestAnimationFrame(()=>{if(scheduled) paint();});}
+    renderer.cancelPending();
+    if(!scheduled){scheduled=true;requestAnimationFrame(()=>{if(scheduled) paint();});}
   }
   function button(label, action) {
     const element = document.createElement('button');
@@ -107,15 +103,12 @@
     $('cards').replaceChildren();
     $('art-count').textContent = catalog.length + ' artes';
     for (const art of catalog) {
-      const b = button(art.name, () => {
+      const b = button(printName(art), () => {
         if (performance.now() >= swipeUntil) selectPrint(art.id);
       });
       b.className = 'art-card';
       b.dataset.art = art.id;
       b.title = art.description || art.name;
-      const [tile,tint] = tileColors[art.id] || ['#45423f','#7b756c'];
-      b.style.setProperty('--tile',tile);
-      b.style.setProperty('--tint',tint);
       const face = document.createElement('span');
       face.className = 'art-face';
       const image = new Image();
@@ -125,7 +118,7 @@
       face.append(image);
       const foot = document.createElement('span');
       foot.className = 'art-foot';
-      foot.textContent = art.name;
+      foot.textContent = printName(art);
       const check = document.createElement('span');
       check.className = 'card-check';
       check.innerHTML = icon('check');
@@ -200,7 +193,7 @@
         $('stage-kicker').textContent=caption;
         pendingPresentation=null;
       }
-      const art=catalog.find(item=>item.id===state.print).name;
+      const art=printName(catalog.find(item=>item.id===state.print));
       const cloth=fabrics.find(item=>item.id===state.fabric).name.toLowerCase();
       $('mockup').setAttribute('aria-label',preset().name+', '+garments[state.garment]+', '+materials[effectiveMaterial()]+', cor '+cloth+', '+(state.side==='back'?'costas':'frente')+', estampa '+art+'.');
       $('stage-name').textContent=art;
@@ -235,7 +228,7 @@
       const art=catalog.find(item=>item.id===state.print);
       const [,record]=await Promise.all([
         window.SB_PREPARE_MEDIA(state.model,state.side,state.garment),
-        art.imported ? (activePackage?.id===art.id ? activePackage : window.SBPackageLibrary.get(art.id)) : null
+        activePackage?.id===art.id ? activePackage : window.SBPackageLibrary.get(art.id)
       ]);
       if(ticket!==plateRequest) return;
       const plate=window.SB_PLATES(state.model,state.side,state.garment);
@@ -245,8 +238,7 @@
       renderer=fresh;
       activePackage=record;
       pendingPresentation={canvas,background:plate.background || plate.src,caption:plate.referenceBack ? 'Costas · referência de estúdio' : preset().caption};
-      activateArt(legacyScale);
-      legacyScale=1;
+      activateArt();
       await paint();
       if(ticket===plateRequest) persist();
     } catch(error){
@@ -255,24 +247,15 @@
       toast(error.message);
     }
   }
-  function activateArt(initialScale=1){
-    const pkg=activePackage?.id===state.print ? activePackage.pkg : null;
-    renderer.setReference(pkg?.reference || null,state.side,state.model);
-    if(pkg) {
-      const faces=pkg.reference ? [state.side,'leftSleeve','rightSleeve'] : [state.side];
-      photoLayers=faces.flatMap(face=>window.SBPackage.getLayers(pkg,state.model,face,state.garment));
-    } else {
-      photoLayers=window.SBCatalogPhoto.layers(renderer,layoutBody(),state.side,state.print,savedLayouts,initialScale);
-    }
+  function activateArt(){
+    const pkg=activePackage.pkg;
+    renderer.setReference(pkg.reference || null,state.side,state.model);
+    const faces=pkg.reference ? [state.side,'leftSleeve','rightSleeve'] : [state.side];
+    photoLayers=faces.flatMap(face=>window.SBPackage.getLayers(pkg,state.model,face,state.garment));
   }
   function switchView(patch){
-    const oldKey=layoutBody()+'/'+state.side;
-    choices[oldKey]=state.print;
     Object.assign(state,patch);
     if(patch.garment) state.material=patch.garment==='short' ? state.shortMaterial : 'cotton';
-    // Changing camera or garment keeps the selected artwork. Front and back can use different catalog prints.
-    const id=patch.side && !state.print.startsWith('pkg-') && choices[layoutBody()+'/'+state.side];
-    if(hasPrint(id)) state.print=id;
     refreshControls();
     persist();
     bringCardIntoView();
@@ -285,16 +268,33 @@
     const delta = item.left < view.left ? item.left - view.left - 3 : Math.max(0,item.right - view.right + 3);
     if (delta) track.scrollBy({left:delta,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   }
+  async function loadArt(id) {
+    const ticket=++plateRequest;
+    ++renderRequest;
+    renderer.cancelPending();
+    scheduled=false;
+    $('stage').dataset.state='loading';
+    $('export').disabled=true;
+    try {
+      const record=activePackage?.id===id ? activePackage : await window.SBPackageLibrary.get(id);
+      if(ticket!==plateRequest) return;
+      activePackage=record;
+      activateArt();
+      await paint();
+    } catch(error) {
+      if(ticket!==plateRequest) return;
+      $('stage').dataset.state='error';
+      toast(error.message);
+    }
+  }
   function selectPrint(id,originalInk=false,side=state.side) {
     if(!hasPrint(id)) return;
     const changedSide=state.side!==side;
     state.side=side;
     state.print=id;
-    choices[layoutBody()+'/'+state.side]=id;
     if(originalInk) state.ink='original';
-    const needsPackage=id.startsWith('pkg-') && activePackage?.id!==id;
     refreshControls();
-    if(renderer && !needsPackage && !changedSide){activateArt();queuePaint();}
+    if(renderer && !changedSide) loadArt(id);
     else loadView();
     persist();
     bringCardIntoView();
@@ -338,7 +338,7 @@
   $('counter').addEventListener('click',() => stepModel(1));
   $('reset').addEventListener('click',() => {
     if(!renderer) return;
-    change({fabric:base.fabric,ink:state.print.startsWith('pkg-')?'original':base.ink,material:base.material,shortMaterial:state.garment==='short'?base.material:state.shortMaterial});
+    change({fabric:base.fabric,ink:base.ink,material:base.material,shortMaterial:state.garment==='short'?base.material:state.shortMaterial});
     toast('Cores e tecido restaurados');
   });
   document.addEventListener('keydown',event=>{
@@ -481,7 +481,7 @@
     if(hasPrint(wantedPrint)) state.print=wantedPrint;
     const query=new URLSearchParams(location.search);
     const linked=query.get('projeto');
-    if(linked && hasPrint(linked) && linked.startsWith('pkg-')){
+    if(linked && hasPrint(linked)){
       try {
         activePackage=await window.SBPackageLibrary.get(linked);
         state.print=linked;state.ink='original';

@@ -191,7 +191,13 @@
     if (!bytes.length || bytes.length > 32 * 1024 * 1024) throw Error('A página está vazia ou ultrapassa 32 MB.');
     const blob = window.SBPackage.safeSvg(bytes, {embeddedRaster:true});
     const doc = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml');
-    const root = doc.documentElement, nodes = candidates(root);
+    const root = doc.documentElement;
+    // libcdr also emits the nonprinting cyan construction guide of the 04.11-B mark.
+    for (const id of metadata?.hiddenGroupIds || []) {
+      const group = doc.getElementById(id);
+      if (group?.localName === 'g') group.remove();
+    }
+    const nodes = candidates(root);
     // libcdr exports inch-sized pages with coordinates in PostScript points.
     // Other Corel SVG exports also use mm or cm. A pixel-only canvas has no
     // reliable physical size, so it retains the original free-placement behavior.

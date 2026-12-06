@@ -652,7 +652,7 @@
       const art = catalog.get(entry.name.replace(/\.(cdr|svg)$/i,''));
       button.type = 'button'; button.dataset.code = entry.code; button.title = entry.name;
       image.alt = ''; image.src = art?.thumbnail || 'assets/corel-uniformes/' + entry.code + '.png';
-      name.textContent = art?.title || entry.name;
+      name.textContent = art ? entry.code + ' · ' + art.title : entry.name;
       button.append(image, name);
       button.onclick = () => {
         dialog.close();
@@ -696,7 +696,7 @@
     if (busy) return;
     if (document.activeElement?.matches('#x,#y,#w,#h,#group-name')) document.activeElement.blur();
     if (!hasArt()) {
-      saveNotice('Escolha uma estampa em Pasta UNIFORMES ou use Adicionar arte antes de salvar.');
+      saveNotice('Escolha uma estampa em UNIFORMES / 01-10 ou use Adicionar arte antes de salvar.');
       return;
     }
     if (!pkg.name.trim()) {
@@ -771,6 +771,15 @@
     if (dir && selected.size) { e.preventDefault(); nudge(dir,e.shiftKey); }
   }
   function bind() {
+    $('example-download').onclick = async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const {pkg:example} = await window.SBUniformCatalog.get('uniforme-10');
+        await api.save(example, {filename:'10-Servicos-frente-e-verso'});
+      } catch (error) { feedback(error.message, true); }
+      finally { button.disabled = false; }
+    };
     $('signature-insert').onclick = insertSignature;
     $('signature-remember').onclick = rememberSignature;
     let nameBatch = {};
@@ -958,6 +967,8 @@
       if(!current) {
         const next=await api.normalize(record.pkg);
         if(!await confirmReplace()) {feedback('Rascunho mantido no Mockup SB.');return false;}
+        // Editing a built-in uniform creates a personal project in the shared library.
+        if (id.startsWith('uniforme-')) next.id=api.create().id;
         pkg=next; resetHistory(); scope='base'; selected.clear();
         mode=physical()?'flat':'photo';
         garment=pkg.reference?.garment || 'short';

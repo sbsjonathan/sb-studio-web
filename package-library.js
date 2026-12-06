@@ -70,6 +70,7 @@
     return {meta,revision,temporary:false};
   }
   async function get(id) {
+    if (id.startsWith('uniforme-')) return window.SBUniformCatalog.get(id);
     const record = session.get(id)?.record || await read('packages',id);
     if (!record) throw new Error('Abra novamente o arquivo desta estampa.');
     return record;

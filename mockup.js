@@ -479,7 +479,6 @@
     function setReference(reference, face, model) {
       const next = reference ? mapFor(face,model).body : photoProjection;
       if (next !== projection || reference !== physicalReference) {
-        backgrounds.clear();
         overlays.clear();
         gridOverlay=null;
       }
@@ -695,6 +694,13 @@
       }
       for (const patch of prepared) ctx.drawImage(patch.image, patch.x, patch.y);
       for (const key of overlays.keys()) if (!used.has(key)) overlays.delete(key);
+      if (layers) {
+        const visible = new Set(layers.map(layer => layer.src));
+        for (const src of artwork.keys()) if (!visible.has(src)) {
+          artwork.delete(src);
+          aspects.delete(src);
+        }
+      }
     }
 
     function set(changes) {

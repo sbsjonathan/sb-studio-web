@@ -1,15 +1,24 @@
-// Paint order of the nonempty layers in the original CorelDRAW documents.
-// The Apple drawing has one layer containing two individual curves.
-window.SBCorelUniformes = [
-  ['01-Restore.cdr', 'Restore', ['Estampa-central', 'assinatura-inferior'], 'ea2640ea6a29fe844d8f6ef2a10b69a5d13b8863386f6f6ec75543df8a15917e'],
-  ['02-Apple-vazado.cdr', 'Apple vazado', ['Maca', 'Folha'], '129ea19c64c6436adcbce8038e82e648991ed9782ebd1e8ceebc98e4d09ffb93'],
-  ['03-frase&.cdr', 'iPhone & Reparo', [], '70f2ae074493d1de81d6d19ba9ebfd238a1682d0d0927cc6bf18bbcaf88ff1d5'],
-  ['04-SB-Apple-logo.cdr', 'Logo SB Apple', ['Monograma', 'SB-Apple'], '3b687b46c4f8380359ee7fcd424d3580e28193e7b32774ae74805b6d58c08abf'],
-  ['05-Sinal-Wi-Fi-e-bateria.cdr', 'Sinal, Wi-Fi e bateria', ['Sinal-celular', 'Wi-Fi', 'Bateria', 'Assinatura-SB-Apple'], '7950a2fec398695f52fbdf840045b4a4be3737808c46d513ed4c6048dbf968e0'],
-  ['08-Processador.cdr', 'Processador', [], 'b86069b6325ed4108d17d4e1a2f150c899e134a079da20005f1c0ebe74a8b222'],
-  ['09-Bateria-e-raio.cdr', 'Bateria e raio', ['Bateria', 'Raio'], '16ebbaa8e6c0e6e1600e56fd8c2024aa92b95e571d32b27d4e418537a9069868'],
-  ['10-Bateria-raio-e-cabo.cdr', 'Bateria, raio e cabo', ['Bateria', 'Raio', 'Cabo'], '70e65e3357aa20fa4b88b05fef27d65d7e8c9ac1b32afe9012b02363b1de3e7e'],
-  ['13-Restauracao-iOS.cdr', 'Restauração iOS', ['Simbolo-da-Apple', 'Barra-de-progresso'], '06fb823451078ac0d7c440db34d36e1eaac99f6375adc495323e91475ac17162']
-].map(([fileName, title, layerNames, sha256]) => ({
-  fileName, title, layerNames, sha256, thumbnail:'assets/corel-uniformes/' + fileName.slice(0, 2) + '.png'
-}));
+// Layer order, wearable destinations and source fingerprints for UNIFORMES/01-10.
+// Pages named "Barra direita" in the Corel documents share the front panel.
+(() => {
+  const front = {label:'Frente', side:'front'};
+  const hem = {label:'Barra direita · frente', side:'front', placement:'hem-right'};
+  const hemLayout = {label:'Frente', side:'front', placement:'hem-layout'};
+  const signature = 'Assinatura inferior';
+  window.SBCorelUniformes = [
+    ['01-Restore.cdr', 'Restore', ['Estampa central', signature], 'c3a0cec3d79cb86f830f7030378dcacb5fff674570a34c500ce1173635d65ade', [{...front, placement:'chest-and-hem'}]],
+    ['02-Apple-vazado.cdr', 'Apple vazado', ['Maçã', 'Folha'], '129ea19c64c6436adcbce8038e82e648991ed9782ebd1e8ceebc98e4d09ffb93'],
+    ['03-frase&.cdr', 'iPhone & Reparo', [], '70f2ae074493d1de81d6d19ba9ebfd238a1682d0d0927cc6bf18bbcaf88ff1d5', [{label:'Peito · frente', side:'front'}, hem]],
+    ['04.11-B-SB-Apple-final.cdr', 'SB Apple · 04.11-B', ['Monograma', 'SB Apple'], '708be7839d1de1c7e8cd6c3d346714f923bd9c8c5ab4c01e68266f7d9d8c03e9', [front], ['Layer1001']],
+    ['05-Sinal-Wi-Fi-e-bateria.cdr', 'Sinal, Wi-Fi e bateria', ['Sinal celular', 'Wi-Fi', 'Bateria', signature], '455581971ded45d17ef7a29dd1e84b98b0f916f60099a42c95afa5090a18c368', [hemLayout]],
+    ['06-Bateria-e-raio.cdr', 'Bateria e raio', ['Bateria', 'Raio', signature], '1c921d7227e5b892d7dcfa8d94b5209307c5af95cfe6d35c0e67c4a040d78527', [hemLayout]],
+    ['07-Bateria-raio-e-cabo.cdr', 'Bateria, raio e cabo', ['Bateria', 'Raio', 'Cabo', signature], '9550aa32bfb4abca6d730240bd862b573543ad5fc394a29b4a918989cb85eeb3', [hemLayout]],
+    ['08-Processador.cdr', 'Processador', [], 'b86069b6325ed4108d17d4e1a2f150c899e134a079da20005f1c0ebe74a8b222', [front, hem]],
+    ['09-Restauracao-iOS.cdr', 'Restauração iOS', ['Símbolo da Apple', 'Barra de progresso', signature], 'efe315cf50b5e843ddcbdfa064d7225c2a1320d11955e1d303b606bfe25019be', [hemLayout]],
+    ['10-Servicos-frente-e-verso.cdr', 'Serviços · frente e verso', ['Folha', 'SB entrelaçado'], '6fc8744614ebeb157128cf19709acb0e92d831e0c62fdd31ec8ceb65f87235b2', [
+      {label:'Peito esquerdo · frente', side:'front', placement:'left-chest'}, {label:'Serviços · costas', side:'back'}
+    ]]
+  ].map(([fileName, title, layerNames, sha256, pages = [front], hiddenGroupIds = []]) => ({
+    fileName, title, layerNames, sha256, pages, hiddenGroupIds, thumbnail:'assets/corel-uniformes/' + fileName.slice(0, 2) + '.png'
+  }));
+})();

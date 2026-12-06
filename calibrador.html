@@ -24,6 +24,7 @@
   <script defer src="corel-art.js?v=posicao"></script>
   <script defer src="corel-import.js?v=posicao"></script>
   <script defer src="corel-uniformes.js"></script>
+  <script defer src="catalog.js"></script>
   <script defer src="assets/corel-uniformes/arquivos.js"></script>
   <script defer src="calibrador-transform.js"></script>
   <script defer src="flat-patterns.js"></script>
@@ -96,12 +97,12 @@
           </div><button id="apply-reference" type="submit">Aplicar medidas da minha peça</button></form>
         </details>
         <section class="layers"><div class="section-heading"><h2><svg><use href="#ico-layers"/></svg>Camadas <span id="count">0</span></h2><button id="import" type="button" class="small"><svg><use href="#ico-add"/></svg>Adicionar arte</button></div>
-          <button type="button" class="uniformes-open" id="uniformes-open" aria-haspopup="dialog"><span class="uniformes-sample" aria-hidden="true"><img src="assets/corel-uniformes/05.png" alt=""><img src="assets/corel-uniformes/02.png" alt=""></span><span><strong>Pasta UNIFORMES</strong><small id="uniformes-count">Arquivos do CorelDRAW</small></span><span class="uniformes-chevron" aria-hidden="true">›</span></button>
+          <button type="button" class="uniformes-open" id="uniformes-open" aria-haspopup="dialog"><span class="uniformes-sample" aria-hidden="true"><img src="assets/corel-uniformes/05.png" alt=""><img src="assets/corel-uniformes/02.png" alt=""></span><span><strong>UNIFORMES / 01-10</strong><small id="uniformes-count">Arquivos do CorelDRAW</small></span><span class="uniformes-chevron" aria-hidden="true">›</span></button>
           <button type="button" class="uniformes-open" id="signature-insert"><svg aria-hidden="true"><use href="#ico-add"/></svg><span><strong>Assinatura inferior</strong><small>Frente · barra direita de quem veste</small></span></button>
           <div class="selection-tools" id="selection-tools" role="group" aria-label="Seleção de elementos" hidden><button type="button" id="multi" aria-pressed="false">Selecionar vários</button><button type="button" id="select-all">Todos</button><button type="button" id="clear-selection">Limpar</button></div>
           <div class="layer-list" id="layers" role="group" aria-label="Camadas e grupos da face atual"></div>
           <div id="selection-status" class="selection-status" role="status" aria-live="polite"></div>
-          <div class="empty" id="empty"><strong>Nenhuma camada nesta face.</strong><span>Adicione ou solte um arquivo CorelDRAW (.cdr), SVG, PNG, JPEG ou WebP.</span><a href="estampas-preparadas/sinal-peito-e-nuca.sbestampa" download>Baixar exemplo</a></div>
+          <div class="empty" id="empty"><strong>Nenhuma camada nesta face.</strong><span>Adicione ou solte um arquivo CorelDRAW (.cdr), SVG, PNG, JPEG ou WebP.</span><button type="button" id="example-download">Baixar exemplo 10 · frente e verso</button></div>
           <div class="layer-actions" id="layer-actions" hidden><div class="group-actions"><button type="button" id="group">Agrupar</button><button type="button" id="ungroup">Desagrupar</button></div>
             <button type="button" id="copy"><svg><use href="#ico-copy"/></svg><span>Copiar para costas</span></button><button type="button" id="remove" class="icon-button" title="Remover seleção desta face" aria-label="Remover seleção desta face"><svg><use href="#ico-remove"/></svg></button></div>
           <label id="group-name-row" class="group-name-row" hidden>Nome do grupo<input id="group-name" type="text" maxlength="120" autocomplete="off"></label>
@@ -129,7 +130,7 @@
   </main>
   <dialog id="replace"><h2>Substituir o pacote em edição?</h2><p>Há alterações que ainda não foram salvas.</p><form method="dialog"><button value="cancel">Continuar editando</button><button class="primary" id="replace-action" value="replace">Abrir outro pacote</button></form></dialog>
   <dialog id="convert"><h2>Usar medidas da peça M?</h2><p>Este pacote foi criado em porcentagens. O Mockup SB usará a referência de 52 × 72 cm para calcular as medidas iniciais. Confira a posição de cada arte sobre a peça.</p><form method="dialog"><button value="cancel">Continuar na foto</button><button class="primary" value="convert">Usar a referência M</button></form></dialog>
-  <dialog id="uniformes-dialog" aria-labelledby="uniformes-title"><h2 id="uniformes-title">Pasta UNIFORMES</h2><p>Escolha a arte para posicionar na peça.</p><div id="uniformes-grid"></div><form method="dialog"><button value="cancel">Fechar</button></form></dialog>
+  <dialog id="uniformes-dialog" aria-labelledby="uniformes-title"><h2 id="uniformes-title">UNIFORMES / 01-10</h2><p>Escolha a arte para posicionar na peça.</p><div id="uniformes-grid"></div><form method="dialog"><button value="cancel">Fechar</button></form></dialog>
   <dialog id="corel-dialog" aria-labelledby="corel-title">
     <h2 id="corel-title">Importar do CorelDRAW</h2>
     <div id="corel-name"></div>

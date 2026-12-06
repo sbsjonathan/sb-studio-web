@@ -30,6 +30,8 @@
     if (!doc.pages?.length) throw new Error('O arquivo não contém uma página legível.');
     // Converted catalogue pages may contain artwork on the Corel pasteboard, outside the paper.
     const useSvgViewport = isSvg && !known;
+    const pageSide = ix => known?.pages?.[ix]?.side || (ix === 0 ? 'front' : 'back');
+    const pairedFront = doc.pages.length > 1 && pageSide(0) === 'front' && pageSide(1) === 'front';
     const initial = isSvg && doc.pages.length === 1 ? await window.SBCorelArt.prepare(doc.pages[0], file.name, known, 'layers', useSvgViewport) : null;
     if (doc.pages.length === 1 && initial && !initial.canExpand && !initial.parts.length) {
       return [{side, parts:[{image:initial.whole,box:unitBox}], drawingAspect:initial.whole.width/initial.whole.height, paperArt:initial.paperArt}];
@@ -49,7 +51,11 @@
     el('corel-pages').hidden = !multi;
     el('corel-paper').hidden = !multi;
     range.value = multi ? 'pair' : 'one';
-    function pageName(i) { return i === 0 ? '1 · Frente' : i === 1 ? '2 · Costas' : String(i+1); }
+    range.querySelector('[value="pair"]').textContent = pairedFront ? 'As duas páginas na frente' : 'Frente e costas · páginas 1 e 2';
+    function pageName(i) {
+      if (known?.pages?.[i]) return (i+1) + ' · ' + known.pages[i].label;
+      return i === 0 ? '1 · Frente' : i === 1 ? '2 · Costas' : String(i+1);
+    }
     function updatePages() {
       const count = range.value === 'pair' ? 2 : doc.pages.length;
       page.replaceChildren(...doc.pages.slice(0,count).map((_,i) => new Option(pageName(i),String(i))));
@@ -123,7 +129,8 @@
       const selected = selection(), n = selected.length;
       const pair = multi && range.value === 'pair';
       add.disabled = working || (mode === 'objects' && art && !art.objects.length) || (!n && !pair);
-      add.textContent = pair ? 'Adicionar frente e costas' : n > 1 ? 'Adicionar (' + n + ')' : 'Adicionar';
+      add.textContent = pair ? (pairedFront ? 'Adicionar as duas à frente' : 'Adicionar frente e costas') :
+        n > 1 ? 'Adicionar (' + n + ')' : 'Adicionar';
       list.hidden = !art || mode === 'whole' || !available().length;
       buttons.forEach(b => {
         b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
@@ -179,7 +186,7 @@
       const current = ++token, ix = Number(page.value);
       stash();
       art = null; index = ix; pendingObjects = null; choices = sessions.get(ix)?.choices || new Map();
-      target.value = ix < 2 && multi ? (ix === 0 ? 'front' : 'back') : side;
+      target.value = ix < 2 && multi ? pageSide(ix) : side;
       chosen = new Set(); preview.hidden = true; preview.removeAttribute('src');
       modeBar.hidden = true; list.replaceChildren(); update();
       status.textContent = 'Preparando a arte…';
@@ -224,7 +231,8 @@
           if (!a) continue;
           const parts = sessions.get(ix)?.selected ?? (a.parts.length ? a.parts : [{image:a.whole,box:unitBox}]);
           if (parts.length) selectedPages.push({
-            side:pair ? (ix === 0 ? 'front' : 'back') : multi ? target.value : side,
+            side:pair ? pageSide(ix) : multi ? target.value : side,
+            placement:known?.pages?.[ix]?.placement, layoutParts:a.parts,
             parts, drawingAspect:a.whole.width/a.whole.height, paperArt:a.paperArt
           });
         }
@@ -256,7 +264,7 @@
   }
 
   // Normalize the chosen elements together so the original spacing and overlap survive.
-  function place({parts, drawingAspect, paperArt}, aspect, panel) {
+  function place({parts, drawingAspect, paperArt, placement, layoutParts = parts}, aspect, panel) {
     if (!parts.length) return [];
     const boxes = parts.map(p => p.box), left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
     const width = Math.max(...boxes.map(b => b.x + b.w)) - left;
@@ -274,6 +282,35 @@
         y:(paperArt.topCm+(box.y+box.h/2)*paperArt.heightCm)/panel.lengthCm,
         w:box.w*paperArt.widthCm/panel.widthCm
       }}));
+    }
+    // Artwork-sized Corel pages can name a garment destination without recording a panel origin.
+    // Keep their ink size and the original distances between objects inside each placement.
+    if (placement && panel && paperArt?.widthCm > 0 && paperArt.heightCm > 0) {
+      const w = paperArt.widthCm / panel.widthCm, h = paperArt.heightCm / panel.lengthCm;
+      const marginX = 3 / panel.widthCm, marginY = 3 / panel.lengthCm;
+      const signature = layoutParts.find(part => part.image.name === 'Assinatura inferior')?.box;
+      const motif = layoutParts.find(part => part.image.name === 'Estampa central')?.box;
+      // Keep whole-art imports intact, even when separate layers have individual destinations.
+      const intact = parts.length === 1 && parts[0].box.w === 1 && parts[0].box.h === 1;
+      const split = placement === 'chest-and-hem' && signature && motif && !intact;
+      if (w <= 1 && h <= 1 && (split || placement !== 'chest-and-hem')) {
+        return parts.map(({image, box, sourceGroup}) => {
+          const cx = box.x + box.w/2, cy = box.y + box.h/2;
+          let x, y;
+          if (placement === 'left-chest') {
+            x = .7 + (cx-.5)*w;
+            y = .29 + (cy-.5)*h;
+          } else if (split && cy < signature.y) {
+            x = .5 + (cx-motif.x-motif.w/2)*w;
+            y = .38 + (cy-motif.y-motif.h/2)*h;
+          } else {
+            const hem = signature || unitBox;
+            x = marginX + (cx-hem.x)*w;
+            y = 1-marginY + (cy-hem.y-hem.h)*h;
+          }
+          return {image, sourceGroup, position:{x,y,w:box.w*w}};
+        });
+      }
     }
     const nominal = panel && paperArt && paperArt.widthCm/panel.widthCm;
     const unitX = nominal && nominal*width <= 1 && nominal*aspect/drawingAspect*height <= 1
