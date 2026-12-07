@@ -2,7 +2,8 @@
   'use strict';
 
   const models = {'05':'photo-one', '06':'photo-two'};
-  const catalog = window.SBUniformCatalog.entries.map(({id,name,mainSrc}) => ({id,name,thumbnail:mainSrc}));
+  const catalog = window.SBStudioYCollection.map(({id,name,thumbnail,thumbnails}) => ({id,name,thumbnail,thumbnails}));
+  const projects = new Map(window.SBStudioYCollection.map(entry => [entry.id,entry]));
   const imported = new Map();
   const catalogueRequests = new Map();
   let importNumber = 0;
@@ -11,7 +12,19 @@
     if (id === 'none') return null;
     if (imported.has(id)) return imported.get(id);
     if (!catalogueRequests.has(id)) {
-      const load = window.SBUniformCatalog.get(id).then(record => record.pkg).catch(error => {
+      const entry = projects.get(id);
+      if (!entry) throw new Error('Esta estampa não está na coleção.');
+      const script = document.createElement('script');
+      const load = new Promise((resolve,reject) => {
+        script.onload = () => {
+          const record = script.studioYProject;
+          if (record?.id === id && record.revision === entry.revision && record.pkg) resolve(record.pkg);
+          else reject(new Error('A coleção mudou. Reabra o SB Studio - Y para atualizar as estampas.'));
+        };
+        script.onerror = () => reject(new Error('Não foi possível carregar '+entry.name+'.'));
+        script.src = entry.src+'?v='+entry.revision;
+        document.head.append(script);
+      }).finally(() => script.remove()).catch(error => {
         catalogueRequests.delete(id);
         throw error;
       });

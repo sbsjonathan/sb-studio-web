@@ -99,8 +99,30 @@
     return window.SBPackage.importImage(new Blob([new XMLSerializer().serializeToString(svg)], {type:'image/svg+xml'}), {trim:false});
   }
 
+  // The photo-only studio has its own collection. Its old Corel text
+  // reference is needed only when repairing a recognized legacy project.
+  let referenceCatalog;
+  function loadScript(src) {
+    return new Promise((resolve,reject) => {
+      const script = document.createElement('script');
+      script.onload = () => { script.remove(); resolve(); };
+      script.onerror = () => { script.remove(); reject(new Error(src)); };
+      script.src = src;
+      document.head.append(script);
+    });
+  }
+  async function getReferenceCatalog() {
+    if (window.SBUniformCatalog) return window.SBUniformCatalog;
+    referenceCatalog ??= (async () => {
+      if (!window.SBCorelUniformes) await loadScript('./corel-uniformes.js');
+      await loadScript('./catalog.js');
+      return window.SBUniformCatalog;
+    })().catch(error => { referenceCatalog = null; throw error; });
+    return referenceCatalog;
+  }
+
   async function restore(pkg) {
-    if (pkg?.version !== 2 || !window.SBUniformCatalog) return;
+    if (pkg?.version !== 2) return;
     const matches = new Map();
     for (const image of pkg.images) {
       const crop = originalCrop(image);
@@ -110,7 +132,7 @@
     // A saved project is self-contained. If this installation lacks the new catalogue,
     // keep its embedded art usable and let a subsequent open retry the upgrade.
     let entry;
-    try { entry = await window.SBUniformCatalog.get('uniforme-03'); } catch { return; }
+    try { entry = await (await getReferenceCatalog()).get('uniforme-03'); } catch { return; }
     const rows = nativeRows(entry.pkg);
     if (rows.some(row => !row)) return;
     const envelope = bounds(rows);

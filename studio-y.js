@@ -57,7 +57,7 @@
   }
   function artButton(art) {
     const btn = document.createElement('button');
-    btn.type='button'; btn.className='art'+(art.id.startsWith('import-')?' user-art':'');
+    btn.type='button'; btn.className='art';
     btn.dataset.artwork=art.id; btn.title=art.name; btn.setAttribute('aria-label',art.name);
     if (art.thumbnail) {
       const img=document.createElement('img'); img.src=art.thumbnail; img.alt=''; img.draggable=false;
@@ -78,6 +78,12 @@
     pressed('button[data-side]','side',state.side);
     pressed('button[data-fabric]','fabric',state.fabric);
     pressed('button[data-artwork]','artwork',state.artwork);
+    for (const art of api.catalog) {
+      if (!art.thumbnails?.back) continue;
+      const img=$('arts').querySelector('button[data-artwork="'+art.id+'"] img');
+      const src=art.thumbnails[state.side] || art.thumbnail;
+      if (img && img.getAttribute('src')!==src) img.src=src;
+    }
     pressed('button[data-ink]','ink',state.ink);
     $('fabric-name').textContent=fabricInfo()?.name || state.fabric.toUpperCase();
     $('art-name').textContent=artInfo()?.name || '';
@@ -206,7 +212,7 @@
     try {
       const image=await scene.exportPNG();
       const url=URL.createObjectURL(image), link=document.createElement('a');
-      link.href=url; link.download=`studio-y-${frame.model}-${frame.side==='front'?'frente':'costas'}.png`;
+      link.href=url; link.download=`sb-studio-y-${frame.model}-${frame.side==='front'?'frente':'costas'}.png`;
       document.body.append(link); link.click(); link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       message('Foto exportada em PNG.');
