@@ -18,6 +18,26 @@
     gray: { name:'Cinza', color:'#828486', rgb:[130,132,134], contrast:.88, sheen:6 },
     offwhite: { name:'Off-white', color:'#e5decc', rgb:[229,222,204], contrast:.68, sheen:0 }
   };
+  const presetByColor = new Map(Object.entries(fabrics).map(([id, fabric]) => [fabric.color, id]));
+
+  function fabricKey(value) {
+    if (typeof value !== 'string') return null;
+    if (Object.hasOwn(fabrics, value)) return value;
+    if (value.length !== 7 || !/^#[0-9a-f]{6}$/i.test(value)) return null;
+    const hex = value.toLowerCase();
+    return presetByColor.get(hex) || hex;
+  }
+
+  function customDye(hex) {
+    const channels = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16));
+    // Even a black textile reflects a little studio light. Keep highlights
+    // below clipping so that white and saturated dyes still show the weave.
+    const lift = 18*(1-smoothstep(0,64,Math.max(...channels)));
+    const rgb = channels.map(c => c+lift-8*smoothstep(216,255,c));
+    const brightness = .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2];
+    const pale = smoothstep(20,224,brightness);
+    return {rgb, contrast:1.36-.69*pale, sheen:19*(1-pale)};
+  }
   const activeMounts = new WeakMap();
 
   // Positions come from the motif and signature viewBoxes within each original Corel layout.
@@ -350,10 +370,14 @@
   }
 
   function dye(photo, shirt, fabric, polyester, cotton) {
-    const {rgb, contrast, sheen} = fabrics[fabric];
+    const preset = fabrics[fabric];
+    const {rgb, contrast, sheen} = preset || customDye(fabric);
     const average = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
     const tint = !polyester ? rgb : fabric === 'black' ? [24, 25, 27] :
-      rgb.map(channel => average + (channel - average) * 1.16);
+      rgb.map(channel => {
+        const saturated = average + (channel - average) * 1.16;
+        return preset ? saturated : clamp(saturated,0,247);
+      });
     const tones = new Uint8ClampedArray(256 * 3);
     for (let lum = 0; lum < 256; lum++) {
       const ratio = shirt.illumination[lum];
@@ -872,7 +896,6 @@
         return;
       }
       if (token !== sequence || owner.active !== revision) return;
-      if (!Object.hasOwn(fabrics, config.fabric)) throw new Error('Cor de tecido inválida.');
       const synthetic = config.material === 'polyester' && (options.garment || config.garment || 'short') === 'short' && !options.technical;
       const backgroundKey = config.fabric + (synthetic ? '/polyester' : '/cotton');
       if (!backgrounds.has(backgroundKey)) {
@@ -942,6 +965,11 @@
     }
 
     function set(changes) {
+      if (Object.hasOwn(changes, 'fabric')) {
+        const key = fabricKey(changes.fabric);
+        if (!key) return Promise.reject(new Error('Cor de tecido inválida.'));
+        changes = {...changes, fabric:key};
+      }
       state = { ...state, ...changes };
       if (Object.hasOwn(changes, 'layers')) state.layers = Array.isArray(changes.layers) ? changes.layers.filter(layer => layer?.src).map(layer => ({ ...layer })) : null;
       else if (Object.hasOwn(changes, 'print')) state.layers = null;
