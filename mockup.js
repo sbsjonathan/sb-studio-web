@@ -281,16 +281,17 @@
     'photo-two': {dark: .88, light: .910, highlight: .68, detail: .40}
   };
 
-  function cottonLighting(shirt, profile) {
+  function cottonLighting(shirt, profile, shortSleeves, originalLight) {
     const {mask, textileLight, illumination} = shirt;
-    const exposure = Uint8ClampedArray.from(textileLight, level => 128 * illumination[level]);
-    const broad = smoothCloth(shirt, exposure, Math.max(3, Math.round(shirt.h * .014)));
-    const fine = smoothCloth(shirt, exposure, Math.max(1, Math.round(shirt.h * .0025)));
+    const exposure = originalLight || Uint8ClampedArray.from(textileLight, level => 128 * illumination[level]);
+    const broad = originalLight ? null : smoothCloth(shirt, exposure, Math.max(3, Math.round(shirt.h * .014)));
+    const fine = originalLight ? null : smoothCloth(shirt, exposure, Math.max(1, Math.round(shirt.h * .0025)));
     const histogram = new Uint32Array(256);
     const fibres = new Int8Array(mask.length);
     const tile = window.SB_COTTON_GRAIN;
     const pitch = 839 / shirt.h;
     const grainGain = Math.min(1, 1/Math.sqrt(pitch));
+    const origin = shortSleeves ? 96 : 0;
     const tileAt = (x,y) => tile[(y%96)*96+(x%96)];
     let count = 0;
     for (let i = 0; i < exposure.length; i++) {
@@ -298,12 +299,14 @@
       if (tile) {
         // Sample photographed yarn at the scale of the garment in this view.
         // Bilinear filtering avoids turning fine fibres into a screen-space grid.
-        const u = (i%shirt.width)*pitch, v = Math.floor(i/shirt.width)*pitch;
+        const phase = shortSleeves ? (exposure[i] - 128) * .035 : 0;
+        const u = (i%shirt.width)*pitch+phase+origin, v = Math.floor(i/shirt.width)*pitch+phase*.4+origin;
         const x = Math.floor(u), y = Math.floor(v), fx = u-x, fy = v-y;
         const a = tileAt(x,y)*(1-fx) + tileAt(x+1,y)*fx;
         const b = tileAt(x,y+1)*(1-fx) + tileAt(x+1,y+1)*fx;
         fibres[i] = Math.round((a*(1-fy)+b*fy-128)*grainGain);
       }
+      if (originalLight) continue;
       const relief = fine[i] - broad[i];
       // Retain the sharper transitions at a seam or deep fold. Compression
       // grain in an underexposed flat area receives much less local contrast.
@@ -311,19 +314,31 @@
       exposure[i] = broad[i] + detail*relief + .23*(exposure[i]-fine[i]);
       if (mask[i] >= 250) { histogram[exposure[i]]++; count++; }
     }
+    // The registered light map already has a common photographic key: 128
+    // is the midtone and 40 steps correspond to its measured diffuse range.
+    if (originalLight) return {levels:exposure, fibres, mid:128, spread:40, shortSleeves};
     const quantile = fraction => {
       let cumulative = 0;
       return histogram.findIndex(n => (cumulative += n) >= fraction * count);
     };
     const mid = quantile(.5);
     return {levels:exposure, fibres, mid, shadow:Math.max(9, mid-quantile(.1)),
-      highlight:Math.max(10, quantile(.90)-mid), profile};
+      highlight:Math.max(10, quantile(.90)-mid), profile, shortSleeves,
+      spread:shortSleeves ? Math.max(16,(quantile(.92)-quantile(.08))*.5) : 0};
   }
 
   function cottonTone(level, cotton, brightness) {
     const {mid, shadow, highlight, profile} = cotton;
     const delta = level-mid;
     const pale = smoothstep(42, 229, brightness);
+    if (cotton.shortSleeves) {
+      // A light dye retains coloured shadows. In the lit areas the matte
+      // yarn has a soft shoulder rather than an additive, glossy reflection.
+      const z = delta / cotton.spread;
+      const key = .945-.016*pale;
+      if (z < 0) return key - (.66-.17*pale) * -Math.expm1(z*(.55-.30*pale));
+      return key + (.52-.423*pale) * -Math.expm1(-z*(.85+.10*pale));
+    }
     const middle = profile.dark + (profile.light-profile.dark)*pale;
     // A diffuse shoulder leaves headroom for the knit on a white shirt. In
     // black cotton the same light changes the dye's value without a glossy glint.
@@ -377,7 +392,7 @@
       const p = i * 4, t = levels[sample] * 3, alpha = opacity / 255;
       for (let c = 0; c < 3; c++) {
         const diffuse = tones[t + c];
-        const value = cotton ? diffuse + (1.35+.0055*diffuse)*cotton.fibres[sample]/22 :
+        const value = cotton ? diffuse + (cotton.shortSleeves ? 2.1+.009*diffuse : 1.35+.0055*diffuse)*cotton.fibres[sample]/22 :
           polyester ? displayValue[Math.min(4095, linearValue[diffuse] + polyester.sheen[sample])] : diffuse;
         if (opacity === 255) pixels[p + c] = value;
         else {
@@ -600,7 +615,7 @@
     const unproject = (x,y) => editProjection ? editProjection.unproject(x,y) : identity(x,y);
     const viewBounds = box => editProjection ? editProjection.viewBounds(box) : box;
     const backgrounds = new Map();
-    let polyester = null, cotton = null;
+    let polyester = null, cotton = null, cottonLight = null;
     const artwork = new Map();
     const vectorArt = new WeakSet();
     const aspects = new Map();
@@ -837,7 +852,21 @@
       if (!backgrounds.has(backgroundKey)) {
         if (synthetic && !polyester) polyester = polyesterLighting(shirt);
         const profile = cottonProfiles[options.model];
-        if (!synthetic && profile && !cotton) cotton = cottonLighting(shirt, profile);
+        if (!synthetic && profile && !cotton) {
+          const shortSleeves = (options.garment || config.garment || 'short') === 'short';
+          let originalLight = null;
+          if (shortSleeves && options.cottonLight && options.side !== 'back') {
+            // Load only when this short-sleeve photo is viewed in cotton.
+            cottonLight ||= loadImage(options.cottonLight).catch(error => { cottonLight = null; throw error; });
+            const original = await cottonLight;
+            if (token !== sequence || owner.active !== revision) return;
+            if (original.naturalWidth !== w || original.naturalHeight !== h) throw new Error('A luz do algodão não corresponde à foto.');
+            const rgba = readImage(original, w, h).data;
+            originalLight = new Uint8Array(w*h);
+            for (let i=0; i<originalLight.length; i++) originalLight[i] = rgba[i*4];
+          }
+          cotton = cottonLighting(shirt, profile, shortSleeves, originalLight);
+        }
         if (backgrounds.size >= 3) {
           const oldest = backgrounds.keys().next().value;
           backgrounds.get(oldest).width = 1;
