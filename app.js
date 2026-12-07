@@ -291,14 +291,16 @@
       toast(error.message);
     }
   }
-  function selectPrint(id,originalInk=false,side=state.side) {
+  function selectPrint(id,originalInk=false,side=state.side,cut=state.garment) {
     if(!hasPrint(id)) return;
-    const changedSide=state.side!==side;
+    const previousCut=state.garment;
+    if(cut!==previousCut) applyCut(cut);
+    const changedView=state.side!==side || state.garment!==previousCut;
     state.side=side;
     state.print=id;
     if(originalInk) state.ink='original';
     refreshControls();
-    if(renderer && !changedSide) loadArt(id);
+    if(renderer && !changedView) loadArt(id);
     else loadView();
     persist();
     bringCardIntoView();
@@ -420,8 +422,7 @@
         const chosen=opened.has(state.print)?state.print:opened.keys().next().value;
         buildCatalog();
         if(!background || opened.has(state.print)) {
-          if(!background && cuts.has(chosen)) applyCut(cuts.get(chosen));
-          selectPrint(chosen,!background,opened.get(chosen));
+          selectPrint(chosen,!background,opened.get(chosen),background ? state.garment : cuts.get(chosen));
         }
         else refreshControls();
       }

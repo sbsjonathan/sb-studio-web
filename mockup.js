@@ -272,7 +272,69 @@
     return 255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055);
   });
 
-  function dye(photo, shirt, fabric, polyester) {
+  // The three dark photographic sets have different exposures and noise floors.
+  // Calibrate their cotton against the matte studio references, including the
+  // relief of the folds in each individual photograph.
+  const cottonProfiles = {
+    female:      {dark: .90, light: .915, highlight: .72, detail: .63},
+    'photo-one': {dark: .87, light: .905, highlight: .64, detail: .35},
+    'photo-two': {dark: .88, light: .910, highlight: .68, detail: .40}
+  };
+
+  function cottonLighting(shirt, profile) {
+    const {mask, textileLight, illumination} = shirt;
+    const exposure = Uint8ClampedArray.from(textileLight, level => 128 * illumination[level]);
+    const broad = smoothCloth(shirt, exposure, Math.max(3, Math.round(shirt.h * .014)));
+    const fine = smoothCloth(shirt, exposure, Math.max(1, Math.round(shirt.h * .0025)));
+    const histogram = new Uint32Array(256);
+    const fibres = new Int8Array(mask.length);
+    const tile = window.SB_COTTON_GRAIN;
+    const pitch = 839 / shirt.h;
+    const grainGain = Math.min(1, 1/Math.sqrt(pitch));
+    const tileAt = (x,y) => tile[(y%96)*96+(x%96)];
+    let count = 0;
+    for (let i = 0; i < exposure.length; i++) {
+      if (!mask[i]) continue;
+      if (tile) {
+        // Sample photographed yarn at the scale of the garment in this view.
+        // Bilinear filtering avoids turning fine fibres into a screen-space grid.
+        const u = (i%shirt.width)*pitch, v = Math.floor(i/shirt.width)*pitch;
+        const x = Math.floor(u), y = Math.floor(v), fx = u-x, fy = v-y;
+        const a = tileAt(x,y)*(1-fx) + tileAt(x+1,y)*fx;
+        const b = tileAt(x,y+1)*(1-fx) + tileAt(x+1,y+1)*fx;
+        fibres[i] = Math.round((a*(1-fy)+b*fy-128)*grainGain);
+      }
+      const relief = fine[i] - broad[i];
+      // Retain the sharper transitions at a seam or deep fold. Compression
+      // grain in an underexposed flat area receives much less local contrast.
+      const detail = profile.detail + (1-profile.detail)*smoothstep(8, 28, Math.abs(relief));
+      exposure[i] = broad[i] + detail*relief + .23*(exposure[i]-fine[i]);
+      if (mask[i] >= 250) { histogram[exposure[i]]++; count++; }
+    }
+    const quantile = fraction => {
+      let cumulative = 0;
+      return histogram.findIndex(n => (cumulative += n) >= fraction * count);
+    };
+    const mid = quantile(.5);
+    return {levels:exposure, fibres, mid, shadow:Math.max(9, mid-quantile(.1)),
+      highlight:Math.max(10, quantile(.90)-mid), profile};
+  }
+
+  function cottonTone(level, cotton, brightness) {
+    const {mid, shadow, highlight, profile} = cotton;
+    const delta = level-mid;
+    const pale = smoothstep(42, 229, brightness);
+    const middle = profile.dark + (profile.light-profile.dark)*pale;
+    // A diffuse shoulder leaves headroom for the knit on a white shirt. In
+    // black cotton the same light changes the dye's value without a glossy glint.
+    const blend = smoothstep(-.55,.55, 2*delta/(highlight+shadow));
+    const spread = shadow + blend*(highlight-shadow);
+    const change = (delta/spread)*(.36-.25*pale);
+    const limit = delta < 0 ? .70-.32*pale : profile.highlight*(1-pale)+.135*pale;
+    return middle + change/Math.hypot(1, change/limit);
+  }
+
+  function dye(photo, shirt, fabric, polyester, cotton) {
     const {rgb, contrast, sheen} = fabrics[fabric];
     const average = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
     const tint = !polyester ? rgb : fabric === 'black' ? [24, 25, 27] :
@@ -280,6 +342,11 @@
     const tones = new Uint8ClampedArray(256 * 3);
     for (let lum = 0; lum < 256; lum++) {
       const ratio = shirt.illumination[lum];
+      if (cotton) {
+        const diffuse = cottonTone(lum, cotton, average);
+        for (let c = 0; c < 3; c++) tones[lum*3+c] = tint[c]*diffuse;
+        continue;
+      }
       let diffuse = Math.pow(ratio, contrast + (polyester ? .06 : 0));
       // Camera blacks in the base shirt compress its shadow detail. Light
       // dyes still receive diffuse studio light inside those same creases.
@@ -299,7 +366,7 @@
       }
     }
     const pixels = new Uint8ClampedArray(photo.data);
-    const levels = polyester ? polyester.clean : shirt.textileLight;
+    const levels = cotton ? cotton.levels : polyester ? polyester.clean : shirt.textileLight;
     const edges = shirt.edges;
     let edge = 0;
     for (let i = 0; i < shirt.mask.length; i++) {
@@ -310,7 +377,8 @@
       const p = i * 4, t = levels[sample] * 3, alpha = opacity / 255;
       for (let c = 0; c < 3; c++) {
         const diffuse = tones[t + c];
-        const value = polyester ? displayValue[Math.min(4095, linearValue[diffuse] + polyester.sheen[sample])] : diffuse;
+        const value = cotton ? diffuse + (1.35+.0055*diffuse)*cotton.fibres[sample]/22 :
+          polyester ? displayValue[Math.min(4095, linearValue[diffuse] + polyester.sheen[sample])] : diffuse;
         if (opacity === 255) pixels[p + c] = value;
         else {
           const foreground = clamp(photo.data[p + c] - alpha * photo.data[sample * 4 + c], 0, 255 - opacity);
@@ -531,7 +599,7 @@
     const unproject = (x,y) => editProjection ? editProjection.unproject(x,y) : identity(x,y);
     const viewBounds = box => editProjection ? editProjection.viewBounds(box) : box;
     const backgrounds = new Map();
-    let polyester = null;
+    let polyester = null, cotton = null;
     const artwork = new Map();
     const vectorArt = new WeakSet();
     const aspects = new Map();
@@ -765,12 +833,14 @@
       const backgroundKey = config.fabric + (synthetic ? '/polyester' : '/cotton');
       if (!backgrounds.has(backgroundKey)) {
         if (synthetic && !polyester) polyester = polyesterLighting(shirt);
+        const profile = cottonProfiles[options.model];
+        if (!synthetic && profile && !cotton) cotton = cottonLighting(shirt, profile);
         if (backgrounds.size >= 3) {
           const oldest = backgrounds.keys().next().value;
           backgrounds.get(oldest).width = 1;
           backgrounds.delete(oldest);
         }
-        backgrounds.set(backgroundKey, dye(photo, shirt, config.fabric, synthetic ? polyester : null));
+        backgrounds.set(backgroundKey, dye(photo, shirt, config.fabric, synthetic ? polyester : null, synthetic ? null : cotton));
       }
       const used = new Set();
       const prepared = [];

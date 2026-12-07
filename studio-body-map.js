@@ -16,11 +16,13 @@
         [125,151,179,151,231,151],[121,187,179,188,235,187],[125,220,179,221,232,220]]
     },
     'male-left': {
-      short: [[135,51,165,24,223,48],[131,67,159,64,203,63],[130,109,154,107,205,105],
+      // The third row follows the inward bend of the armhole on each cut,
+      // between the sloping shoulder seam and the opening below the chest.
+      short: [[135,51,165,24,223,48],[131,67,157,64,204,63],[130,81,153,79,199,77],[130,109,152,105,204,103],
         [128,151,153,151,209,150],[126,187,155,188,210,188],[126,219,157,222,211,222]],
-      long: [[135,51,165,24,222,47],[131,67,159,64,203,63],[133,109,154,107,205,105],
+      long: [[135,51,165,24,222,47],[131,67,157,64,203,63],[131,81,153.5,79,200,77],[133,109,153,105,205,103],
         [131,151,153,151,208,150],[129,187,155,188,208,188],[127,219,157,222,210,221]],
-      jacket: [[132,50,165,24,224,52],[128,66,157,63,207,63],[129,106,152,105,201,104],
+      jacket: [[132,50,165,24,224,52],[128,66,156,63,201,63],[128,79,151.7,77,197.5,75],[129,106,152,103,201,102],
         [125,147,152,148,206,148],[125,183,154,184,210,184],[130,213,157,216,210,215]]
     },
     female: {
@@ -155,28 +157,46 @@
     // and the actual project measurements; take yaw into account only once.
     const bodyAspect = Number.isFinite(options.bodyAspect) && options.bodyAspect>0 ? options.bodyAspect : 52/72;
     const length = Math.hypot(hem[2]-top[2],hem[3]-top[3]);
-    const horizontalScale = bodyAspect*Math.cos(yaw*Math.PI/180);
+    const yawRad = yaw*Math.PI/180;
+    const horizontalScale = bodyAspect*Math.cos(yawRad);
     const facing = back ? 0 : 1-smoothstep(8,24,Math.abs(yaw));
     // The bust can be closer or farther from the camera than the shoulder
     // and hem. Calibrate its local centimetres from the armhole rows in both
     // axes. The outer fifth of the panel continues around the sides.
     const chestHalf = Math.min(...rows.slice(1,3).map(([lx,,cx,,rx]) => Math.min(cx-lx,rx-cx)));
-    const chestScale = clamp(chestHalf/(length*horizontalScale*.40),.76,1);
-    const v = photoV.map(t => t + (t-.31)*(1/chestScale-1)*facing*
+    // In the three-quarter mannequin the left pectoral faces the lens. The
+    // far side disappears around the sternum; it cannot be the ruler here.
+    const obliqueChest = !back && model === 'male-left';
+    const nearTangent = Math.cos(yawRad)**2;
+    // The local horizontal scale at the pectoral crest is the derivative of
+    // the near-panel cubic at its midpoint, viewed at about half the torso yaw.
+    const crestScale = (1+.5*(1-nearTangent))/Math.cos(yawRad/2);
+    const chestScale = obliqueChest ? clamp(2*(rows[2][4]-rows[2][2])*crestScale/(length*bodyAspect),.70,1)
+      : clamp(chestHalf/(length*horizontalScale*.40),.76,1);
+    const v = photoV.map(t => t + (t-.31)*(1/chestScale-1)*(obliqueChest ? 1 : facing)*
       smoothstep(.03,.17,t)*(1-smoothstep(.46,.72,t)));
     const points = samples.map(([lx,ly,cx,cy,rx,ry], j) => {
       const lo=Math.max(0,j-1), hi=Math.min(samples.length-1,j+1);
       const scale=Math.hypot(samples[hi][2]-samples[lo][2],samples[hi][3]-samples[lo][3])/(v[hi]-v[lo]);
       const chestTangent = clamp(scale,.68*length,1.24*length)*horizontalScale;
       const slope = clamp((ry-ly)/(rx-lx), -.14, .14);
-      const facingChest = facing*smoothstep(.08,.20,v[j])*(1-smoothstep(.50,.70,v[j]));
+      const chestBand = smoothstep(.08,.20,v[j])*(1-smoothstep(.50,.70,v[j]));
+      const facingChest = facing*chestBand;
       return u.map(s => {
         const left = s < .5, distance = left ? cx-lx : rx-cx;
         const half = left ? .5-start : end-.5;
         const q = Math.abs(s-.5) / half;
         const tangent = clamp(chestTangent*half/distance, .7, 2.2);
         const rounded = wrap(q,tangent);
-        const progress = rounded + facingChest*(chestWrap(q,tangent)-rounded);
+        let progress = rounded + facingChest*(chestWrap(q,tangent)-rounded);
+        if (obliqueChest && chestBand) {
+          // Register the near print panel between the sternum and the visible
+          // armhole. Its middle faces the lens. Turn the fabric at its ends,
+          // and join the far panel with the same tangent at the sternum.
+          const nearProgress = left ? wrap(q, clamp(nearTangent*(rx-cx)*half/((end-.5)*distance), .25, 2.2))
+            : nearTangent*q + (1-nearTangent)*q*q*(3-2*q);
+          progress += chestBand*(nearProgress-progress);
+        }
         const dx = (left ? -1 : 1)*distance*progress;
         const edgeY = left ? ly : ry;
         let y = cy + slope*dx + (edgeY-cy-slope*(left ? lx-cx : rx-cx))*progress*progress;
