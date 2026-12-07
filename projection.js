@@ -2,12 +2,12 @@
   'use strict';
 
   // Each triangle stores affine transforms between the pattern and the photographed garment.
-  function basis(a, b, c, offset) {
+  function basis(a, b, c, offset, minimumArea = 1e-9) {
     const x = a[offset], y = a[offset + 1];
     const bx = b[offset] - x, by = b[offset + 1] - y;
     const cx = c[offset] - x, cy = c[offset + 1] - y;
     const det = bx * cy - by * cx;
-    if (Math.abs(det) < 1e-9) throw new Error('A malha de projeção contém um triângulo sem área.');
+    if (Math.abs(det) < minimumArea) throw new Error('A malha de projeção contém um triângulo sem área.');
     return { x, y, bx: cy / det, by: -cx / det, cx: -by / det, cy: bx / det };
   }
 
@@ -24,6 +24,76 @@
       if (insideB) output.push(b);
     }
     return output;
+  }
+
+  // Adjacent cross-sections of the photographed torso form a strip. Splitting
+  // each strip on a diagonal also handles a concave outline near a raised hem.
+  function photoClip(rows, geometry) {
+    const {width,height,left,top,w,h} = geometry;
+    const point = (x,y) => [(x*width-left)/w,(y*height-top)/h];
+    const sections = rows.map(([lx,ly,rx,ry]) => [point(lx,ly),point(rx,ry)]);
+    const pieces = [];
+    function add(a,b,c) {
+      const area = (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+      if (Math.abs(area)<1e-13) return;
+      const edges = [[a,b],[b,c],[c,a]].map(([p,q]) => {
+        const dx=q[0]-p[0], dy=q[1]-p[1], sign=Math.sign(area)/Math.hypot(dx,dy);
+        return [-dy*sign,dx*sign,(dy*p[0]-dx*p[1])*sign];
+      });
+      pieces.push({edges,left:Math.min(a[0],b[0],c[0]),right:Math.max(a[0],b[0],c[0]),
+        top:Math.min(a[1],b[1],c[1]),bottom:Math.max(a[1],b[1],c[1])});
+    }
+    const turn = (p,q,r) => (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+    for (let i=1; i<sections.length; i++) {
+      const [a,b]=sections[i-1], [d,c]=sections[i];
+      if (turn(a,b,c)*turn(a,c,d)>=0) {
+        add(a,b,c);
+        add(a,c,d);
+      } else {
+        add(a,b,d);
+        add(b,c,d);
+      }
+    }
+    return pieces;
+  }
+
+  // Every new boundary vertex interpolates both design UVs and photo XY.
+  function clipToEdge(polygon, [ex,ey,k]) {
+    const output=[];
+    let a=polygon[polygon.length-1], da=ex*a[2]+ey*a[3]+k;
+    for(const b of polygon) {
+      const db=ex*b[2]+ey*b[3]+k;
+      if ((da>=0)!==(db>=0)) {
+        const t=da/(da-db);
+        output.push(a.map((n,i)=>n+t*(b[i]-n)));
+      }
+      if (db>=0) output.push(b);
+      a=b; da=db;
+    }
+    return output;
+  }
+
+  function visibleTriangles(triangles, pieces) {
+    const result=[];
+    for (const triangle of triangles) {
+      const {a,b,c}=triangle;
+      const left=Math.min(a[2],b[2],c[2]),right=Math.max(a[2],b[2],c[2]);
+      const top=Math.min(a[3],b[3],c[3]),bottom=Math.max(a[3],b[3],c[3]);
+      for (const piece of pieces) {
+        if (left>piece.right || right<piece.left || top>piece.bottom || bottom<piece.top) continue;
+        let polygon=[a,b,c];
+        for (const edge of piece.edges) {
+          polygon=clipToEdge(polygon,edge);
+          if (polygon.length<3) break;
+        }
+        for (let i=2;i<polygon.length;i++) {
+          const [p,q,r]=[polygon[0],polygon[i-1],polygon[i]];
+          const area=(q[2]-p[2])*(r[3]-p[3])-(q[3]-p[3])*(r[2]-p[2]);
+          if (Math.abs(area)>1e-13) result.push({a:p,b:q,c:r,inverse:basis(p,q,r,2,1e-13)});
+        }
+      }
+    }
+    return result;
   }
 
   function mesh(definition, g) {
@@ -48,6 +118,8 @@
         add(a, c, d);
       }
     }
+    const pieces = definition.clipRows ? photoClip(definition.clipRows,g) : null;
+    const visible = pieces ? visibleTriangles(triangles,pieces) : triangles;
 
     function map(x, y, invert) {
       const out = invert ? 0 : 2;
@@ -70,7 +142,7 @@
 
     function viewBounds(box) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const triangle of triangles) {
+      for (const triangle of visible) {
         let polygon = [triangle.a, triangle.b, triangle.c];
         polygon = clip(polygon, 0, box.x, true);
         polygon = clip(polygon, 0, box.x + box.w, false);
@@ -87,7 +159,7 @@
 
     function rasterRegion(left, top, width, height, density) {
       const us = new Float32Array(width * height).fill(NaN), vs = new Float32Array(width * height);
-      for (const t of triangles) {
+      for (const t of visible) {
         const k = t.inverse;
         const x0 = Math.max(0, Math.floor((Math.min(t.a[2], t.b[2], t.c[2]) * g.w-left)*density));
         const y0 = Math.max(0, Math.floor((Math.min(t.a[3], t.b[3], t.c[3]) * g.h-top)*density));
@@ -109,10 +181,17 @@
     }
     let atlas;
     const raster = () => atlas ||= rasterRegion(0,0,g.w,g.h,1);
+    function includes(x,y) {
+      if (!(x>=u[0] && x<=u[u.length-1] && y>=v[0] && y<=v[v.length-1])) return false;
+      if (!pieces) return true;
+      const p=map(x,y,false), tolerance=1e-9;
+      return pieces.some(piece=>p.x>=piece.left-tolerance && p.x<=piece.right+tolerance &&
+        p.y>=piece.top-tolerance && p.y<=piece.bottom+tolerance &&
+        piece.edges.every(([ex,ey,k])=>ex*p.x+ey*p.y+k>=-tolerance));
+    }
 
     return {
-      project: (x, y) => map(x, y, false), unproject: (x, y) => map(x, y, true), viewBounds, raster, rasterRegion,
-      includes: (x, y) => x >= u[0] && x <= u[u.length - 1] && y >= v[0] && y <= v[v.length - 1]
+      project: (x, y) => map(x, y, false), unproject: (x, y) => map(x, y, true), viewBounds, raster, rasterRegion, includes
     };
   }
 
@@ -161,7 +240,7 @@
       }
       return (lo + hi) / 2;
     }
-    return {...registration, viewBounds:inkBounds, inkOffset:offset, inkRaster:surface.raster, inkRasterRegion:surface.rasterRegion, designPoint, widthAt};
+    return {...registration, viewBounds:inkBounds, inkPoint:surface.project, inkOffset:offset, inkRaster:surface.raster, inkRasterRegion:surface.rasterRegion, designPoint, widthAt};
   }
 
   window.GarmentProjection = { create };

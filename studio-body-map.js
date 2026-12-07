@@ -141,17 +141,96 @@
     return distances.map(distance => distance/total);
   }
 
+  // Ink on the upper torso sits on one continuous fabric panel. A shoulder
+  // seam or a narrowing armhole limits its visibility, not the width of a
+  // letter. Keep the chest ruler fixed in the local camera plane. Fit the
+  // changing outline separately, and let the hem follow the pose below it.
+  function shortSleevePanel(geometry, rows, levels, aspect, yaw, chestScale, nearChest) {
+    const chestV = .31;
+    const rowIndex = levels.findIndex(level => level >= chestV);
+    const fraction = (chestV-levels[rowIndex-1])/(levels[rowIndex]-levels[rowIndex-1]);
+    const chest = rows[rowIndex-1].map((a,k) => a + fraction*(rows[rowIndex][k]-a));
+    const [lx,ly,cx,cy,rx,ry] = chest;
+    const shoulder = rows[0], hem = rows.at(-1);
+    const length = Math.hypot(hem[2]-shoulder[2],hem[3]-shoulder[3]);
+    const angle = yaw*Math.PI/180, hidden = Math.abs(yaw)/180;
+    const start = yaw<0 ? hidden : 0, end = yaw>0 ? 1-hidden : 1;
+    const u = Array.from({length:33},(_,i) => i<16 ? start+(.5-start)*i/16 : .5+(end-.5)*(i-16)/16);
+    // Above the waist straight rulings need only their ends. Sample the
+    // transition more closely, including both ends of its smooth interval.
+    const v = [0,.21,.43,.48,.53,.58,.63,.68,.73,.78,.83,.86,.93,1];
+    const chestLean = -clamp((ry-ly)/(rx-lx),-.08,.08);
+    const roundChest = s => aspect*(Math.sin(angle+.78*(s-.5))-Math.sin(angle))/.78;
+    // Fit the ruler once to BOTH photographed armholes. If a posed torso
+    // occupies less of the frame, a logo inside the panel must still appear
+    // inside its seam. Keep this scale for the whole upper print field.
+    const armholes = rows.filter((_,i) => i>0 && levels[i]<.58);
+    let leftRoom = cx-lx, rightRoom = rx-cx;
+    for (const [left,,middle,y,right] of armholes) {
+      const axis = cx + (y-cy)*chestLean;
+      leftRoom = Math.min(leftRoom,axis-left,middle-left);
+      rightRoom = Math.min(rightRoom,right-axis,right-middle);
+    }
+    const leftScale = leftRoom/-roundChest(start), rightScale = rightRoom/roundChest(end);
+    const down = nearChest ? length*chestScale :
+      Math.min(length*Math.max(.88,chestScale), 1.04*Math.min(leftScale,rightScale));
+    function transverse(s) {
+      if (nearChest) {
+        // In this three-quarter view the right-hand pectoral faces the lens.
+        // Use the photographed distance to its armhole as the transverse ruler.
+        const nearWidth = rx-cx, tangent = Math.cos(angle)**2;
+        if (s>=.5) {
+          const q = (s-.5)/(end-.5);
+          return nearWidth*(tangent*q+(1-tangent)*q*q*(3-2*q));
+        }
+        const q = (.5-s)/(.5-start), farWidth = cx-lx;
+        return -farWidth*wrap(q,clamp(tangent*nearWidth*(.5-start)/((end-.5)*farWidth),.25,2.2));
+      }
+      // Orthographic view of a gently rounded panel. The angular span is
+      // modest on the chest; at three quarters the far side rolls out of sight.
+      const scale = s<.5 ? leftScale : rightScale;
+      const q = s<.5 ? (.5-s)/(.5-start) : (s-.5)/(end-.5);
+      return down*roundChest(s)*(1-Math.max(0,1-scale/down)*q**4);
+    }
+    // The torso faces the camera squarely at the chest. Introduce the small
+    // change of perspective towards the hem in both axes together.
+    const hemDepth = down*(1-chestV)/(hem[3]-cy);
+    const perspective = (hemDepth-1)/(1-chestV);
+    const hemLean = (hem[2]-cx)/(hem[3]-cy);
+    const points = v.map(t => {
+      const dv = t-chestV, f = clamp((t-.43)/.43,0,1);
+      const lower = f*f*(3-2*f), rate = 6*f*(1-f)/.43;
+      const depth = 1+lower*perspective*dv;
+      const lean = chestLean+lower*(hemLean-chestLean);
+      // The transverse direction stays perpendicular to the moving centreline,
+      // including where the pose leans over a hip.
+      const crossLean = clamp(lean + (hemLean-chestLean)*rate*dv*depth/(1-rate*perspective*dv*dv),-.16,.16);
+      return u.map(s => {
+        const dx = transverse(s);
+        const q = s<.5 ? (.5-s)/(.5-start) : (s-.5)/(end-.5);
+        const across = dx/depth, along = dv*down/depth;
+        const x = cx+lean*along+across;
+        const y = cy+along-crossLean*across+q*q*length*.0018/depth;
+        return [x/360,y/240];
+      });
+    });
+    const clipRows = rows.map(([x0,y0,,yc,x1,y1],i) => {
+      // At the neckline and the tucked hem the actual cloth mask supplies
+      // the curved top and bottom edges inside the two side seams.
+      if (!i) y0 = y1 = Math.min(y0,y1,yc);
+      if (i===rows.length-1) y0 = y1 = Math.max(y0,y1,yc);
+      return [x0/360,y0/240,x1/360,y1/240];
+    });
+    return window.GarmentProjection.create({u,v,points,clipRows},geometry);
+  }
+
   function create(_shirt, geometry, options, model, face) {
     if (options.technical || !Object.hasOwn(front, model)) return null;
     const back = face === 'back', cut = options.garment || 'short';
     const rows = back ? rearRows(options.projection) : front[model][cut];
     if (!rows) return null;
-    const {v:photoV, samples} = interpolateRows(measuredLevels(rows), rows);
+    const levels = measuredLevels(rows);
     const yaw = rotations[model][back ? 1 : 0];
-    const hidden = Math.abs(yaw)/180;
-    const start = yaw < 0 ? hidden : 0, end = yaw > 0 ? 1-hidden : 1;
-    const u = Array.from({length:33}, (_,i) =>
-      i < 16 ? start + (.5-start)*i/16 : .5 + (end-.5)*(i-16)/16);
     const top = rows[0], hem = rows[rows.length-1];
     // One horizontal centimetre at the sternum uses the local vertical scale
     // and the actual project measurements; take yaw into account only once.
@@ -173,6 +252,12 @@
     const crestScale = (1+.5*(1-nearTangent))/Math.cos(yawRad/2);
     const chestScale = obliqueChest ? clamp(2*(rows[2][4]-rows[2][2])*crestScale/(length*bodyAspect),.70,1)
       : clamp(chestHalf/(length*horizontalScale*.40),.76,1);
+    if (cut==='short') return shortSleevePanel(geometry,rows,levels,bodyAspect,yaw,chestScale,obliqueChest);
+    const {v:photoV, samples} = interpolateRows(levels, rows);
+    const hidden = Math.abs(yaw)/180;
+    const start = yaw < 0 ? hidden : 0, end = yaw > 0 ? 1-hidden : 1;
+    const u = Array.from({length:33}, (_,i) =>
+      i < 16 ? start + (.5-start)*i/16 : .5 + (end-.5)*(i-16)/16);
     const v = photoV.map(t => t + (t-.31)*(1/chestScale-1)*(obliqueChest ? 1 : facing)*
       smoothstep(.03,.17,t)*(1-smoothstep(.46,.72,t)));
     const points = samples.map(([lx,ly,cx,cy,rx,ry], j) => {

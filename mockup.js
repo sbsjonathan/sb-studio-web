@@ -613,7 +613,8 @@
     const identity = (x, y) => ({ x, y });
     const project = (x,y) => editProjection ? editProjection.project(x,y) : identity(x,y);
     const unproject = (x,y) => editProjection ? editProjection.unproject(x,y) : identity(x,y);
-    const viewBounds = box => editProjection ? editProjection.viewBounds(box) : box;
+    const legacyShortPhoto = () => !physicalReference && options.studioRegistration && (options.garment || 'short') === 'short';
+    const viewBounds = box => legacyShortPhoto() ? legacyInkPlane(box).viewBounds(box) : editProjection ? editProjection.viewBounds(box) : box;
     const backgrounds = new Map();
     let polyester = null, cotton = null, cottonLight = null;
     const artwork = new Map();
@@ -738,11 +739,35 @@
       return { x: x - width / 2, y: y - height / 2, w: width, h: height };
     }
 
+    function legacyInkPlane(box) {
+      // V1 records a photo-space centre and apparent width, with no physical ruler.
+      // Keep those two authored quantities. Project a single plane through that
+      // centre so shadows or a sleeve landmark cannot bend an individual stroke.
+      const cx = box.x + box.w/2, cy = box.y + box.h/2;
+      const anchor = project(cx,cy);
+      const inkPoint = photoProjection?.inkPoint || photoProjection?.project || identity;
+      const sampledWidth = Math.max(.01,box.w);
+      const a = inkPoint(cx-sampledWidth/2,cy), b = inkPoint(cx+sampledWidth/2,cy);
+      const dx = Math.max(.01,(b.x-a.x)*shirt.w);
+      const angle = Math.atan(clamp((b.y-a.y)*shirt.h/dx,-.14,.14));
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const yaw = window.SB_MODELS?.find(p => p.id===options.model)?.yaw || 0;
+      const planeWidth = dx/(sampledWidth*cos);
+      const planeHeight = planeWidth/(aspect*Math.cos(yaw*Math.PI/180));
+      const centerX = shirt.left+anchor.x*shirt.w, centerY = shirt.top+anchor.y*shirt.h;
+      const u = [Math.min(0,box.x),Math.max(1,box.x+box.w)], v = [Math.min(0,box.y),Math.max(1,box.y+box.h)];
+      const points = v.map(t => u.map(s => [
+        (centerX+(s-cx)*planeWidth*cos-(t-cy)*planeHeight*sin)/w,
+        (centerY+(s-cx)*planeWidth*sin+(t-cy)*planeHeight*cos)/h
+      ]));
+      return window.GarmentProjection.create({u,v,points},geometry);
+    }
+
     function projectedFrame(box, map = projection, samplingAspect = aspect, artAspect) {
       const view = map.viewBounds(box);
       let width = Math.max(1, Math.round(shirt.h * samplingAspect * box.w));
       let height = Math.max(1, Math.round(shirt.h * box.h));
-      const registeredCloth = Boolean(options.studioRegistration && physicalReference);
+      const registeredCloth = Boolean(options.studioRegistration && (physicalReference || (legacyShortPhoto() && artAspect)));
       if (registeredCloth && artAspect > 0) {
         const longest = Math.max(width, height, view.w * shirt.w, view.h * shirt.h);
         width = Math.max(1, Math.ceil(longest * Math.min(1, artAspect)));
@@ -760,6 +785,7 @@
 
     function layerFrame(layer) {
       const box = bounds(layer);
+      if (legacyShortPhoto()) return projectedFrame(box,legacyInkPlane(box),aspect,aspectOf(layer));
       if (physicalReference && (layer.surface === 'leftSleeve' || layer.surface === 'rightSleeve')) {
         return {...projectedFrame(box,physicalMap.sleeve(layer.surface),layer.panelAspect,layer.aspect),sleeve:true};
       }
