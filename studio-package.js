@@ -75,6 +75,86 @@
     const ref = referenceFor(pkg);
     return ref ? panelDimensions(ref, side) : null;
   }
+  // Physical coordinates on the front panel, as viewed from the front.
+  const hemSignature = Object.freeze({
+    offsetXCm:-15.445, centerYCm:66.998, widthCm:8.528, heightCm:3.727,
+    center(panel) {
+      requireValue(panel && panel.widthCm >= 2*Math.abs(this.offsetXCm) + this.widthCm &&
+        panel.lengthCm >= this.centerYCm + this.heightCm/2,
+        'A assinatura inferior não cabe nas medidas desta frente. Confira a largura e o comprimento da peça.');
+      return {x:.5 + this.offsetXCm/panel.widthCm, y:this.centerYCm/panel.lengthCm};
+    },
+    fit(panel, aspect) {
+      requireValue(Number.isFinite(aspect) && aspect > 0, 'Falta a proporção da assinatura inferior.');
+      return {...this.center(panel), w:Math.min(this.widthCm, this.heightCm*aspect)/panel.widthCm};
+    }
+  });
+
+  function fixHemLayer(pkg, layer, position) {
+    let changed = layer.fixedHem !== true;
+    for (const field of ['x','y','w']) {
+      if (Math.abs(layer[field]-position[field]) > 1e-12) {
+        layer[field] = position[field];
+        changed = true;
+      }
+    }
+    layer.fixedHem = true;
+    for (const [key, values] of Object.entries(pkg.overrides)) {
+      if (own(values, layer.id)) {
+        delete values[layer.id];
+        if (!Object.keys(values).length) delete pkg.overrides[key];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  function alignHemSignature(pkg, layer) {
+    const panel = panelFor(pkg,'front');
+    requireValue(panel && pkg.sides.front.includes(layer),'Selecione a assinatura na frente da peça.');
+    const image = pkg.images.find(im => im.id === layer.imageId);
+    return fixHemLayer(pkg,layer,hemSignature.fit(panel,image.width/image.height));
+  }
+  // Older Corel imports stored objects as independent crops. Match the
+  // source SVG canvas AND its original signature bounds to migrate even a
+  // single imported object, without moving adjacent artwork or guessing by name.
+  const legacyHemPages = [
+    {viewBox:'-6.725634508132934 -4.544779472351074 301.9999917602539 522.1947549438477', x:33,y:2141,w:319,h:129},
+    {viewBox:'1.8031749629974365 1.8632585906982422 70.2820506286621 31.793365020751953', x:33,y:33,w:2238,h:976},
+    {viewBox:'-9.431565589904785 -9.212738342285157 672.7745825195312 1412.3455053710939', x:32,y:2103,w:271,h:111},
+    {viewBox:'-9.692598304748536 -9.520670852661134 964.90681640625 1434.5614184570313', x:33,y:2159,w:275,h:112},
+    {viewBox:'-5.989100227355955 -5.774473915100096 670.6885180664062 1184.189189453125', x:33,y:2135,w:332,h:136},
+    {viewBox:'8.671531410217286 8.828443260192872 176.1809373474121 74.50319534301758', x:33,y:33,w:2223,h:908},
+    {viewBox:'-10.306288032531736 -10.175561218261716 996.3393579101562 1484.3509545898437', x:33,y:2162,w:265,h:109}
+  ];
+  function restoreLegacySignatures(pkg) {
+    if (pkg.version !== 2) return;
+    const panel = panelFor(pkg,'front');
+    // A smaller legacy blank must still open with its original artwork.
+    try { hemSignature.center(panel); } catch { return; }
+    for (const layer of pkg.sides.front) {
+      if (layer.fixedHem) continue;
+      const image = pkg.images.find(im => im.id === layer.imageId);
+      if (image.id === 'sb-assinatura-inferior-0411b') {
+        alignHemSignature(pkg,layer);
+        continue;
+      }
+      if (!image.svg) continue;
+      const boxes = image.svg.slice(0,1024).matchAll(/\bviewBox="([^"]+)"/g);
+      const crop = boxes.next().value?.[1], canvas = boxes.next().value?.[1];
+      const page = legacyHemPages.find(item => item.viewBox === canvas);
+      if (!page) continue;
+      const [x,y,w,h] = crop.trim().split(/[\s,]+/).map(Number);
+      if (w !== image.width || h !== image.height || x < page.x || y < page.y ||
+          x+w > page.x+page.w || y+h > page.y+page.h) continue;
+      const target = hemSignature.fit(panel,page.w/page.h);
+      const cmPerPixel = target.w*panel.widthCm/page.w;
+      fixHemLayer(pkg,layer,{
+        x:target.x + (x+w/2-page.x-page.w/2)*cmPerPixel/panel.widthCm,
+        y:target.y + (y+h/2-page.y-page.h/2)*cmPerPixel/panel.lengthCm,
+        w:w*cmPerPixel/panel.widthCm
+      });
+    }
+  }
   function measureLayer(pkg, layer, side = 'front') {
     const panel = panelFor(pkg, side);
     if (!panel) return null;
@@ -91,6 +171,7 @@
     if (base.garment !== next.garment && !own(values,'measured')) next.measured = false;
     if (!own(values,'sleeveLengthCm') && (base.garment === 'short') !== (next.garment === 'short')) next.sleeveLengthCm = next.garment === 'short' ? 20 : 60;
     const reference = checkedReference(next);
+    if (pkg.sides.front.some(layer => layer.fixedHem)) hemSignature.center(reference);
     if (prior) {
       // A change of blank keeps ink width, signed distance from the centreline
       // and distance below the shoulder. Validate the whole design before committing.
@@ -120,6 +201,7 @@
     }
     pkg.reference = reference;
     pkg.version = 2;
+    restoreLegacySignatures(pkg);
     return reference;
   }
   function getLayers(pkg, model, side, garment = pkg.reference?.garment || 'short') {
@@ -130,7 +212,7 @@
     const displayLength = otherSleeveLength ? (garment === 'short' ? 20 : 60) : panel?.lengthCm;
     return (pkg.sides[side] || []).map(layer => {
       const im = images.get(layer.imageId);
-      const placed = {...layer,...byView?.[layer.id]};
+      const placed = layer.fixedHem ? {...layer} : {...layer,...byView?.[layer.id]};
       // A print 10 cm below the shoulder stays at 10 cm when trying a
       // different cut. A forearm print can thus fall beyond a short cuff.
       if (otherSleeveLength) placed.y *= panel.lengthCm/displayLength;
@@ -171,6 +253,7 @@
       requireValue(bytes < filesMax, 'As imagens ultrapassam o limite de 64 MB do pacote.');
     }
     const layer = {id:uid(), imageId:image.id, name, ...position};
+    if (pkg.version === 2 && side === 'front' && placement.fixedHem === true) layer.fixedHem = true;
     if (!present) pkg.images.push(image);
     pkg.sides[side].push(layer);
     return layer.id;
@@ -188,6 +271,7 @@
     const layer = pkg.sides[side].find(p => p.id === layerId);
     requireValue(layer && ['override', 'base'].includes(scope), 'Elemento ou tipo de ajuste inválido.');
     const patch = coords(values, true, scope === 'override');
+    if (layer.fixedHem) return;
     if (scope === 'base') { Object.assign(layer, patch); return; }
     const merged = {...pkg.overrides[key]?.[layerId], ...patch};
     for (const field of Object.keys(merged)) if (merged[field] === null) delete merged[field];
@@ -237,7 +321,8 @@
     const copies = layers.map(layer => {
       const copyId = uid();
       ids.set(layer.id, copyId);
-      return {...layer, ...coords(placements?.get(layer.id) ?? layer), id:copyId};
+      const {fixedHem, ...original} = layer;
+      return {...original, ...coords(placements?.get(layer.id) ?? layer), id:copyId};
     });
     const copiesOfGroups = (pkg.groups?.[side] || [])
       .filter(group => group.layerIds.every(layerId => ids.has(layerId)))
@@ -411,7 +496,7 @@
     requireValue(right >= left, 'A imagem está totalmente transparente.');
     return {left,top,width:right-left+1,height:bottom-top+1};
   }
-  async function importImage(file) {
+  async function importImage(file, {trim = true} = {}) {
     requireValue(file instanceof Blob && file.size > 0 && file.size <= imageMax, 'Escolha uma imagem de até 24 MB.');
     const bytes = new Uint8Array(await file.arrayBuffer());
     const mime = inspectRaster(bytes);
@@ -430,7 +515,7 @@
       const ctx = canvas.getContext('2d',{willReadFrequently:mime !== 'image/jpeg'});
       requireValue(ctx, 'O navegador não conseguiu preparar a imagem.');
       ctx.drawImage(image, 0, 0);
-      const box = mime === 'image/jpeg' ? {left:0,top:0,width,height} : inkBounds(ctx,width,height);
+      const box = mime === 'image/jpeg' || !trim ? {left:0,top:0,width,height} : inkBounds(ctx,width,height);
       const cropped = box.width !== width || box.height !== height;
       if (cropped) {
         width = box.width; height = box.height;
@@ -481,7 +566,9 @@
       requireValue(Array.isArray(elements) && elements.length <= 256, 'Lista de elementos inválida.');
       for (const layer of elements) {
         requireValue(object(layer) && imageIds.has(layer.imageId) && !layerIds.has(layer.id), 'Imagem inexistente ou elemento duplicado no pacote.');
-        pkg.sides[side].push({id:id(layer.id), imageId:layer.imageId, name:label(layer.name), ...coords(layer)});
+        const item = {id:id(layer.id), imageId:layer.imageId, name:label(layer.name), ...coords(layer)};
+        if (pkg.version === 2 && side === 'front' && layer.fixedHem === true) item.fixedHem = true;
+        pkg.sides[side].push(item);
         layerIds.add(layer.id);
       }
     }
@@ -517,6 +604,8 @@
       requireValue(decoded.naturalWidth === im.width && decoded.naturalHeight === im.height, 'PNG incorporado inválido.');
     }
     for (const im of pkg.images) validImages.set(im, im.src);
+    restoreLegacySignatures(pkg);
+    await window.SBHemLegacy?.restoreWholePages(pkg);
     return pkg;
   }
   async function read(file) {
@@ -609,5 +698,5 @@
     return {method:'download', filename:name};
   }
 
-  window.SBPackage = Object.freeze({create, referenceFor, panelFor, measureLayer, setReference, importImage, safeSvg, addImage, getLayers, setPlacement, clearOverride, groupLayers, ungroupLayers, copyLayers, removeLayer, normalize, read, serialize, pickDirectory, save});
+  window.SBPackage = Object.freeze({create, referenceFor, panelFor, measureLayer, setReference, hemSignature, alignHemSignature, restoreLegacySignatures, importImage, safeSvg, addImage, getLayers, setPlacement, clearOverride, groupLayers, ungroupLayers, copyLayers, removeLayer, normalize, read, serialize, pickDirectory, save});
 })();

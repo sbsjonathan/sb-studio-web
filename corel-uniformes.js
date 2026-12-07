@@ -19,6 +19,8 @@
       {label:'Peito esquerdo · frente', side:'front', placement:'left-chest'}, {label:'Serviços · costas', side:'back', thumbnail:'assets/corel-uniformes/10-verso.png'}
     ]]
   ].map(([fileName, title, layerNames, sha256, pages = [front], hiddenGroupIds = []]) => ({
-    fileName, title, layerNames, sha256, pages, hiddenGroupIds, thumbnail:'assets/corel-uniformes/' + fileName.slice(0, 2) + '.png'
+    fileName, title, layerNames, sha256, pages, hiddenGroupIds,
+    revision:pages.some(page => ['hem-right','hem-layout','chest-and-hem'].includes(page.placement)) ? sha256 + '.hem-1' : sha256,
+    thumbnail:'assets/corel-uniformes/' + fileName.slice(0, 2) + '.png'
   }));
 })();

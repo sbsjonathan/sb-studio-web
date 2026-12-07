@@ -73,6 +73,8 @@
     if (id.startsWith('uniforme-')) return window.SBUniformCatalog.get(id);
     const record = session.get(id)?.record || await read('packages',id);
     if (!record) throw new Error('Abra novamente o arquivo desta estampa.');
+    window.SBPackage.restoreLegacySignatures(record.pkg);
+    await window.SBHemLegacy?.restoreWholePages(record.pkg);
     return record;
   }
   window.SBPackageLibrary = {list,store,get};

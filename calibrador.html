@@ -20,6 +20,7 @@
   <script defer src="mockup.js?v=posicao"></script>
   <script defer src="views.js"></script>
   <script defer src="studio-package.js?v=posicao"></script>
+  <script defer src="hem-legacy.js"></script>
   <script defer src="corel-engine.js"></script>
   <script defer src="corel-art.js?v=posicao"></script>
   <script defer src="corel-import.js?v=posicao"></script>
@@ -98,7 +99,7 @@
         </details>
         <section class="layers"><div class="section-heading"><h2><svg><use href="#ico-layers"/></svg>Camadas <span id="count">0</span></h2><button id="import" type="button" class="small"><svg><use href="#ico-add"/></svg>Adicionar arte</button></div>
           <button type="button" class="uniformes-open" id="uniformes-open" aria-haspopup="dialog"><span class="uniformes-sample" aria-hidden="true"><img src="assets/corel-uniformes/05.png" alt=""><img src="assets/corel-uniformes/02.png" alt=""></span><span><strong>UNIFORMES / 01-10</strong><small id="uniformes-count">Arquivos do CorelDRAW</small></span><span class="uniformes-chevron" aria-hidden="true">›</span></button>
-          <button type="button" class="uniformes-open" id="signature-insert"><svg aria-hidden="true"><use href="#ico-add"/></svg><span><strong>Assinatura inferior</strong><small>Frente · barra direita de quem veste</small></span></button>
+          <button type="button" class="uniformes-open" id="signature-insert"><svg aria-hidden="true"><use href="#ico-add"/></svg><span><strong>Assinatura inferior</strong><small>Frente · posição fixa na barra direita de quem veste</small></span></button>
           <div class="selection-tools" id="selection-tools" role="group" aria-label="Seleção de elementos" hidden><button type="button" id="multi" aria-pressed="false">Selecionar vários</button><button type="button" id="select-all">Todos</button><button type="button" id="clear-selection">Limpar</button></div>
           <div class="layer-list" id="layers" role="group" aria-label="Camadas e grupos da face atual"></div>
           <div id="selection-status" class="selection-status" role="status" aria-live="polite"></div>
@@ -120,7 +121,6 @@
           <p class="metric-hint" id="measure-note"></p>
           <div class="fine"><span id="nudge-label">Ajuste fino</span><div id="nudge" role="group" aria-label="Mover a seleção"><button type="button" data-move="left" aria-label="Mover à esquerda">←</button><button type="button" data-move="up" aria-label="Mover para cima">↑</button><button type="button" data-move="down" aria-label="Mover para baixo">↓</button><button type="button" data-move="right" aria-label="Mover à direita">→</button></div></div>
           <button type="button" id="align-center">Centralizar na largura</button>
-          <button type="button" id="signature-remember" hidden>Usar estas medidas como padrão da assinatura</button>
           <div class="base-details" id="base-details" hidden><span id="base-values"></span><button type="button" id="reset-override">Usar base nesta pose</button></div>
         </section>
       </aside>

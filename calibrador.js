@@ -52,6 +52,7 @@
   const overrideFor = id => pkg.overrides?.[[model, side, garment].join('/')]?.[id];
   const exactGroup = () => groups().find(g => g.layerIds.length === selected.size && g.layerIds.every(id => selected.has(id)));
   const selectedFrom = layers => layers.filter(p => selected.has(p.id));
+  const isFixedHem = layer => side === 'front' && layer.fixedHem === true;
 
   function snapshot() {
     // Image payloads never change. History stores their references and clones editable metadata.
@@ -180,7 +181,12 @@
     queuePaint();
   }
 
-  function selectedBox(items = selectedFrom(visibleLayers())) {
+  function positionLayers() {
+    const items = selectedFrom(visibleLayers());
+    const movable = items.filter(p => !isFixedHem(p));
+    return movable.length ? movable : items;
+  }
+  function selectedBox(items = positionLayers()) {
     return scene && envelope(items.map(p => scene.bounds(p)));
   }
 
@@ -196,10 +202,17 @@
     const box = $('selection'), parts = scene ? selectedFrom(visibleLayers()) : [];
     for (const [id, el] of outlines) if (parts.length < 2 || !selected.has(id)) { el.remove(); outlines.delete(id); }
     const rects = parts.map(p => scene.viewBounds(scene.bounds(p)));
-    const r = envelope(rects.filter(rect => rect.w > 0 && rect.h > 0));
+    const movable = parts.some(p => !isFixedHem(p));
+    const r = envelope(rects.filter((rect,i) => rect.w > 0 && rect.h > 0 && (!movable || !isFixedHem(parts[i]))));
     display(box, !!r);
-    if (!r) return;
+    if (!r) {
+      for (const el of outlines.values()) el.remove();
+      outlines.clear();
+      return;
+    }
     drawBox(box, r);
+    display($('move-handle'), movable);
+    display($('handle'), movable);
     const rect = box.getBoundingClientRect();
     box.classList.toggle('compact', Math.min(rect.width, rect.height)<31);
     if (parts.length > 1) parts.forEach((p, i) => {
@@ -213,17 +226,21 @@
   }
 
   function refreshPosition(skipField) {
-    const items = selectedFrom(visibleLayers()), box = selectedBox(items);
+    const items = positionLayers(), box = selectedBox(items);
     display($('position'), !!box);
     if (box) {
       const panel=panelSize(), width=panel?.widthCm||100, height=panel?.lengthCm||100;
+      const fixed = items.every(isFixedHem);
       const values={x:box.cx*width-(panel?width/2:0),y:box.cy*height,w:box.w*width,h:box.h*height};
-      const limits={x:panel?[-width/2,width/2]:[0,100],y:[0,height],w:[.001*width,(selected.size>1?3:2)*width]};
+      const limits={x:panel?[-width/2,width/2]:[0,100],y:[0,height],w:[.001*width,(items.length>1?3:2)*width]};
       limits.h=[.001,limits.w[1]*values.h/values.w];
       for(const k of ['x','y','w','h']) {
         $(k).min=limits[k][0];$(k).max=limits[k][1];
+        $(k).readOnly = fixed;
         if(skipField!==k) $(k).value=rounded(values[k]);
       }
+      for (const button of $('nudge').children) button.disabled = fixed;
+      $('align-center').disabled = fixed;
       $('xlabel').textContent=panel?'Desvio do eixo central':'Centro X';
       $('ylabel').textContent=panel?'Ombro ao centro da arte':'Centro Y';
       for(const unit of document.querySelectorAll('.pos-unit')) unit.textContent=panel?'cm':'%';
@@ -240,7 +257,9 @@
         edges.classList.toggle('outside',outside);
       }
       for (const button of $('scope').children) button.setAttribute('aria-pressed', String(button.dataset.scope === scope));
-      $('context').textContent = scope === 'base' ? (selected.size>1?'Centro e medidas do conjunto':'Centro e medidas da arte')+' · '+faces[side]+'.' :
+      const subject = items.length < selected.size ? (items.length > 1 ? 'das camadas livres' : 'da camada livre') :
+        (items.length > 1 ? 'do conjunto' : 'da arte');
+      $('context').textContent = scope === 'base' ? 'Centro e medidas '+subject+' · '+faces[side]+'.' :
         $('model').selectedOptions[0].text + ' · ' + $('garment').selectedOptions[0].text + ' · ' + faces[side] + '.';
       display($('base-details'), scope === 'override');
       if (scope === 'override') {
@@ -261,7 +280,7 @@
     if (group) b.title = 'Editar somente ' + p.name;
     const im = document.createElement('img'); im.className = 'thumbnail'; im.alt = ''; im.src = p.src;
     const name = document.createElement('span'); name.className = 'layer-name'; name.textContent = p.name;
-    const note = document.createElement('span'); note.className = 'layer-note'; note.textContent = overrideFor(p.id) ? 'Com ajuste' : 'Base';
+    const note = document.createElement('span'); note.className = 'layer-note'; note.textContent = p.fixedHem ? 'Posição fixa' : overrideFor(p.id) ? 'Com ajuste' : 'Base';
     b.append(im, name, note);
     b.onclick = e => {
       pick([p.id], {toggle:multi || modifier(e), member:group ? p.id : null});
@@ -271,6 +290,13 @@
   }
 
   function updateHint() {
+    const selection = selectedFrom(baseLayers());
+    if (selection.some(isFixedHem)) {
+      $('view-note').textContent = selection.every(isFixedHem)
+        ? 'A assinatura inferior tem posição fixa na frente da peça.'
+        : 'Mova ou redimensione as camadas livres da seleção. A assinatura inferior permanece na barra.';
+      return;
+    }
     if(mode==='orbit') { $('view-note').textContent='Gire a peça para conferir a aplicação. Ajuste as medidas no painel ou arraste a arte no modo 2D.';return; }
     const view = mode==='photo' && side==='back' ? 'Vista traseira de referência. ' : '';
     const navigation = 'Role ou faça pinça para ampliar. Arraste com Mover vista.';
@@ -305,8 +331,6 @@
       list.append(header, ...order.filter(part=>byGroup.get(part.id) === group).map(part=>layerButton(part,group)));
     }
     const combined = exactGroup(), individual = parts.find(p=>selected.has(p.id));
-    display($('signature-remember'), side === 'front' && !!physical() && scope === 'base' &&
-      selected.size === 1 && individual?.imageId === signatureId);
     $('count').textContent = String(parts.length);
     display($('empty'), !parts.length); display($('selection-tools'), !!parts.length); display($('layer-actions'), !!selected.size);
     $('multi').setAttribute('aria-pressed', String(multi));
@@ -422,7 +446,9 @@
 
   function place(target, {items,box,batch,skipField} = {}) {
     if (busy || !scene || !selected.size) return;
-    items ||= selectedFrom(visibleLayers()); box ||= selectedBox(items);
+    items ||= positionLayers();
+    if (items.every(isFixedHem)) return;
+    box ||= selectedBox(items);
     const current = new Map(selectedFrom(visibleLayers()).map(p=>[p.id,p]));
     const patches = [];
     for (const next of transform(items,box,target)) {
@@ -485,7 +511,7 @@
         }
         if (!additive) tap = () => pick([]);
       }
-      const items = selectedFrom(visibleLayers()), box = selectedBox(items);
+      const items = positionLayers(), box = selectedBox(items);
       if (!box) return;
       drag = {pointer:e.pointerId, origin:p, clientX:e.clientX, clientY:e.clientY, items,box,resize,tap,moved:false};
       guides.setPointerCapture(e.pointerId);
@@ -518,16 +544,16 @@
 
   const isDrawing = file => /\.(?:cdr|svg)$/i.test(file.name) || file.type === 'image/svg+xml';
   const signatureId = 'sb-assinatura-inferior-0411b';
-  const signatureKey = 'sb-mockup-assinatura-inferior-v1';
-  const defaultSignature = {widthCm:6, sideCm:3, hemCm:3};
-
-  function signatureSettings() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(signatureKey));
-      if (saved && saved.widthCm > 0 && saved.sideCm >= 0 && saved.hemCm >= 0 &&
-        Object.keys(defaultSignature).every(k => Number.isFinite(saved[k]))) return saved;
-    } catch {}
-    return defaultSignature;
+  async function signatureImage() {
+    // Same outlines, centred inside the approved frame. At 8.528 cm wide
+    // this raster measures 3.727 cm high to the editor's 0.001 cm precision.
+    const svg = new DOMParser().parseFromString(window.SBHemSignatureSvg, 'image/svg+xml').documentElement;
+    svg.setAttribute('width', '1199');
+    svg.setAttribute('height', '524');
+    const file = new File([new XMLSerializer().serializeToString(svg)], 'Assinatura inferior.svg', {type:'image/svg+xml'});
+    const image = await api.importImage(file, {trim:false});
+    image.id = signatureId;
+    return image;
   }
 
   async function insertSignature() {
@@ -538,53 +564,55 @@
     }
     setBusy(true);
     try {
-      let layer = pkg.sides.front.find(p => p.imageId === signatureId);
-      if (!layer) {
-        const image = pkg.images.find(im => im.id === signatureId) ||
-          await api.importImage(new File([window.SBHemSignatureSvg], 'Assinatura inferior.svg', {type:'image/svg+xml'}));
-        image.id = signatureId;
-        const {widthCm, sideCm, hemCm} = signatureSettings();
-        const panel = api.panelFor(pkg,'front'), heightCm = widthCm * image.height / image.width;
-        if (sideCm + widthCm > panel.widthCm || hemCm + heightCm > panel.lengthCm) {
-          throw Error('A assinatura e suas margens ultrapassam as medidas da frente desta peça.');
+      const next = snapshot().pkg, panel = api.panelFor(next, 'front');
+      let layers = next.sides.front.filter(p => p.fixedHem || p.imageId === signatureId);
+      let image = next.images.find(im => im.id === signatureId), changed = false;
+      // Upgrade the old button's canvas without altering copies of it on other faces.
+      if (image && (!layers.length || layers.some(p => p.imageId === signatureId)) &&
+          Math.abs(image.height / image.width * api.hemSignature.widthCm - api.hemSignature.heightCm) > .0005) {
+        const framed = await signatureImage();
+        const copies = Object.entries(next.sides).filter(([face]) => face !== 'front')
+          .flatMap(([,parts]) => parts.filter(p => p.imageId === signatureId));
+        if (copies.length) {
+          let originalId = signatureId+'-original';
+          for (let n = 2; next.images.some(im => im.id === originalId); ++n) originalId = signatureId+'-original-'+n;
+          next.images[next.images.indexOf(image)] = {...image,id:originalId};
+          for (const copy of copies) copy.imageId = originalId;
+          next.images.push(framed);
+          await api.normalize(next);
+        } else {
+          next.images[next.images.indexOf(image)] = framed;
         }
+        image = framed;
+        changed = true;
+      }
+      if (!layers.length) {
+        image ||= await signatureImage();
+        const placement = api.hemSignature.fit(panel, image.width / image.height);
+        const id = api.addImage(next, image, 'front', {...placement, fixedHem:true});
+        layers = [next.sides.front.find(p => p.id === id)];
+        changed = true;
+      }
+      // Catalogue objects are anchored to their full Corel page. A selection
+      // containing only the divider must retain its offset and original scale.
+      for (const layer of layers) {
+        if (layer.imageId === signatureId && api.alignHemSignature(next, layer)) changed = true;
+      }
+      if (changed) {
         const before = snapshot();
-        const id = api.addImage(pkg, image, 'front', {
-          x:(sideCm + widthCm / 2) / panel.widthCm,
-          y:1 - (hemCm + heightCm / 2) / panel.lengthCm,
-          w:widthCm / panel.widthCm
-        });
-        layer = pkg.sides.front.find(p => p.id === id);
+        pkg = next;
         markChanged(before);
       }
       const changedSide = side !== 'front';
       side = 'front'; scope = 'base'; multi = false;
-      isolated = layer.id; selected = new Set([layer.id]);
+      isolated = layers.length === 1 ? layers[0].id : null;
+      selected = new Set(layers.map(layer => layer.id));
       if (changedSide) await loadView(true);
       else { refreshPanel(); queuePaint(); }
       scheduleDraft();
-      feedback('Assinatura inferior selecionada na frente da peça.');
+      feedback('Assinatura inferior na posição fixa da frente.');
     } catch (error) { feedback(error.message, true); }
     finally { setBusy(false); }
-  }
-
-  function rememberSignature() {
-    const layer = selectedFrom(pkg.sides.front)[0];
-    if (busy || side !== 'front' || scope !== 'base' || selected.size !== 1 || layer?.imageId !== signatureId) return;
-    const panel = api.panelFor(pkg,'front'), measure = api.measureLayer(pkg,layer,'front');
-    const sideCm = layer.x * panel.widthCm - measure.widthCm / 2;
-    const hemCm = panel.lengthCm - measure.centerYCm - measure.heightCm / 2;
-    if (sideCm < -.001 || hemCm < -.001 || sideCm + measure.widthCm > panel.widthCm + .001 ||
-        hemCm + measure.heightCm > panel.lengthCm + .001) {
-      feedback('Posicione a assinatura inteira dentro da frente da peça para guardar o padrão.',true);
-      return;
-    }
-    try {
-      localStorage.setItem(signatureKey, JSON.stringify({
-        widthCm:measure.widthCm, sideCm:Math.max(0,sideCm), hemCm:Math.max(0,hemCm)
-      }));
-      feedback('Largura e distâncias da lateral e da barra guardadas para os próximos projetos neste navegador.');
-    } catch { feedback('Este navegador não conseguiu guardar o padrão da assinatura.',true); }
   }
 
   async function importFiles(files, entry = null) {
@@ -800,7 +828,6 @@
       finally { button.disabled = false; }
     };
     $('signature-insert').onclick = insertSignature;
-    $('signature-remember').onclick = rememberSignature;
     let nameBatch = {};
     $('package-name').onfocus = () => { nameBatch = {}; };
     $('package-name').oninput = e => {

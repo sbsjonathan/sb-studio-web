@@ -4,7 +4,7 @@
   const entries = window.SBCorelUniformes.map(art => {
     const code = art.fileName.slice(0, 2);
     return {id:'uniforme-' + code, code, name:art.title, description:art.fileName,
-      mainSrc:art.thumbnail, revision:art.sha256};
+      mainSrc:art.thumbnail, revision:art.revision};
   });
   const pending = new Map();
   function get(id) {

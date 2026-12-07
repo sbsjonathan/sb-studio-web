@@ -4,8 +4,8 @@
   const faces = {front:'Frente', back:'Costas', leftSleeve:'Manga esquerda', rightSleeve:'Manga direita'};
   const cuts = {short:'Camiseta de manga curta', long:'Camiseta de manga longa', jacket:'Casaco'};
   const utf8 = new TextEncoder();
-  const number = value => Number(value.toFixed(2)).toLocaleString('pt-BR');
-  const cm = value => number(value) + ' cm';
+  const number = (value, digits = 2) => Number(value.toFixed(digits)).toLocaleString('pt-BR');
+  const cm = (value, digits = 2) => number(value, digits) + ' cm';
   const safe = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const slug = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]+/gi,'-').replace(/^-|-$/g,'').slice(0,70) || 'arte';
   const pxPerCm = 300 / 2.54;
@@ -62,13 +62,14 @@
     const panel = window.SBPackage.panelFor(pkg,side), images = new Map(pkg.images.map(image=>[image.id,image]));
     const membership = new Map();
     for (const group of pkg.groups?.[side] || []) for (const id of group.layerIds) membership.set(id,group);
+    const signature = {id:Symbol(),name:'Assinatura inferior'};
     const entries = new Map();
     for (const [order,layer] of (pkg.sides[side] || []).entries()) {
       const im = images.get(layer.imageId), w=layer.w*panel.widthCm, h=w*im.height/im.width;
       const x=layer.x*panel.widthCm-w/2, y=layer.y*panel.lengthCm-h/2;
-      const group=membership.get(layer.id), id=group?.id??layer.id;
+      const group=membership.get(layer.id) ?? (layer.fixedHem ? signature : null), id=group?.id??layer.id;
       if(!entries.has(id)) entries.set(id,{name:group?.name??layer.name, parts:[]});
-      entries.get(id).parts.push({im,w,h,x,y,order});
+      entries.get(id).parts.push({im,w,h,x,y,order,fixedHem:layer.fixedHem === true});
     }
     return [...entries.values()].map(item=>{
       const x=Math.min(...item.parts.map(p=>p.x)), y=Math.min(...item.parts.map(p=>p.y));
@@ -134,9 +135,9 @@
     const parts=apps.flatMap(app=>app.parts).sort((a,b)=>a.order-b.order).map(p=>'<image x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" href="'+p.thumb+'"/>').join('');
     return '<svg role="img" aria-label="'+faces[side]+' com aplicações" viewBox="'+[-w*.33,-h*.14,w*1.66,h*1.22].join(' ')+'"><path d="'+outline+'" transform="scale('+w+' '+h+')" fill="#9aabb6" stroke="#485b69" vector-effect="non-scaling-stroke"/>'+hood+'<path d="M'+w*.5+' 0v'+h+'" stroke="#d9e3e9" stroke-dasharray="1 1" stroke-width=".22"/>'+parts+'</svg>';
   }
-  function locationDescription(app,panel) {
+  function locationDescription(app,panel,digits) {
     const delta=app.x+app.w/2-panel.widthCm/2;
-    return Math.abs(delta)<.005 ? 'No eixo central' : cm(Math.abs(delta))+(delta>0?' à direita':' à esquerda')+' do eixo, na vista';
+    return Math.abs(delta)<.005 ? 'No eixo central' : cm(Math.abs(delta),digits)+(delta>0?' à direita':' à esquerda')+' do eixo, na vista';
   }
   async function build(pkg) {
     if(pkg.version!==2) throw Error('Confirme as medidas da peça no editor 2D antes de exportar para a estampadora.');
@@ -164,7 +165,9 @@
         const outside=app.x<-.005||app.y<-.005||app.x+app.w>panel.widthCm+.005||app.y+app.h>panel.lengthCm+.005;
         const pngView=new DataView(png.buffer,png.byteOffset,png.byteLength);
         const resolution=Math.min(app.ppi,2.54*pngView.getUint32(16)/app.w,2.54*pngView.getUint32(20)/app.h);
-        rows.push('<tr><th scope="row">'+safe(app.name)+'<small>'+safe(stem)+'.png</small></th><td>'+number(app.w)+' × '+cm(app.h)+'</td><td>'+locationDescription(app,panel)+'<br>Topo a '+cm(app.y)+' da linha de referência'+(outside?'<small>Conferir limite da peça</small>':'')+'</td><td>'+Math.round(resolution)+' ppi'+(resolution<299.5?'<small>Conferir nitidez no tamanho final</small>':'')+'</td></tr>');
+        const isHem = app.parts.every(p=>p.fixedHem), digits = isHem ? 3 : 2;
+        const center = isHem ? '<br>Centro a '+cm(app.y+app.h/2,digits)+' do ombro' : '';
+        rows.push('<tr><th scope="row">'+safe(app.name)+'<small>'+safe(stem)+'.png</small></th><td>'+number(app.w,digits)+' × '+cm(app.h,digits)+'</td><td>'+locationDescription(app,panel,digits)+center+'<br>Topo a '+cm(app.y,digits)+' da linha de referência'+(outside?'<small>Conferir limite da peça</small>':'')+'</td><td>'+Math.round(resolution)+' ppi'+(resolution<299.5?'<small>Conferir nitidez no tamanho final</small>':'')+'</td></tr>');
       }
       const sleeve=side.endsWith('Sleeve');
       sheets.push('<section><h2>'+faces[side]+'</h2><p>'+ (sleeve?'Manga de quem veste. Linha de referência no alto do painel externo da manga.':'Vista de quem olha a peça aberta. Linha de referência na altura do ponto mais alto do ombro.')+' Painel de '+number(panel.widthCm)+' × '+cm(panel.lengthCm)+'.</p>'+diagram(side,panel,apps,ref.garment)+'<table><thead><tr><th>Aplicação</th><th>Largura × altura</th><th>Posição</th><th>PNG</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></section>');

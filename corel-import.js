@@ -3,6 +3,7 @@
 
   const el = id => document.getElementById(id);
   const unitBox = { x: 0, y: 0, w: 1, h: 1 };
+  const signatureName = 'Assinatura inferior';
 
   async function catalogMetadata(file) {
     const name = file.name.replace(/\.svg$/i, '.cdr').toLowerCase();
@@ -229,10 +230,12 @@
         for (const ix of pair ? [0,1] : [index]) {
           const a = await preparePage(ix);
           if (!a) continue;
-          const parts = sessions.get(ix)?.selected ?? (a.parts.length ? a.parts : [{image:a.whole,box:unitBox}]);
+          const session = sessions.get(ix);
+          const parts = session?.selected ?? (a.parts.length ? a.parts : [{image:a.whole,box:unitBox}]);
           if (parts.length) selectedPages.push({
             side:pair ? pageSide(ix) : multi ? target.value : side,
             placement:known?.pages?.[ix]?.placement, layoutParts:a.parts,
+            wholeGroup:session?.mode === 'whole' ? a.whole.name : null,
             parts, drawingAspect:a.whole.width/a.whole.height, paperArt:a.paperArt
           });
         }
@@ -263,8 +266,38 @@
     return closed;
   }
 
+  function place(page, aspect, panel) {
+    const {placement, drawingAspect, wholeGroup, layoutParts = page.parts, side = 'front'} = page;
+    const signaturePage = placement === 'hem-right';
+    const signature = signaturePage ? unitBox : layoutParts.find(p => p.image.name === signatureName)?.box;
+    if (!signature || !panel || side !== 'front' || !page.parts.length) return placeDrawing(page, aspect, panel);
+
+    // One selectable group can still register the chest art and the hem independently.
+    // A flattened page would force the chest to follow every change to the hem.
+    const parts = wholeGroup && !signaturePage && layoutParts.length > 1
+      ? layoutParts.map(part => ({...part, sourceGroup:{key:'whole', name:wholeGroup}}))
+      : page.parts;
+    const placed = placeDrawing({...page, parts}, aspect, panel);
+    const isSignature = part => signaturePage || part.image.name === signatureName || part.sourceGroup?.name === signatureName;
+    if (!parts.some(isSignature)) return placed;
+
+    const frame = window.SBPackage.hemSignature.fit(panel, drawingAspect * signature.w / signature.h);
+    const scaleX = frame.w / signature.w;
+    const scaleY = scaleX * panel.widthCm / (panel.lengthCm * drawingAspect);
+    return placed.map((element, i) => {
+      if (!isSignature(parts[i])) return element;
+      const {box} = parts[i];
+      return {...element, position:{
+        fixedHem:true,
+        x:frame.x + (box.x + box.w/2 - signature.x - signature.w/2) * scaleX,
+        y:frame.y + (box.y + box.h/2 - signature.y - signature.h/2) * scaleY,
+        w:box.w * scaleX
+      }};
+    });
+  }
+
   // Normalize the chosen elements together so the original spacing and overlap survive.
-  function place({parts, drawingAspect, paperArt, placement, layoutParts = parts}, aspect, panel) {
+  function placeDrawing({parts, drawingAspect, paperArt, placement, layoutParts = parts}, aspect, panel) {
     if (!parts.length) return [];
     const boxes = parts.map(p => p.box), left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
     const width = Math.max(...boxes.map(b => b.x + b.w)) - left;
@@ -288,7 +321,7 @@
     if (placement && panel && paperArt?.widthCm > 0 && paperArt.heightCm > 0) {
       const w = paperArt.widthCm / panel.widthCm, h = paperArt.heightCm / panel.lengthCm;
       const marginX = 3 / panel.widthCm, marginY = 3 / panel.lengthCm;
-      const signature = layoutParts.find(part => part.image.name === 'Assinatura inferior')?.box;
+      const signature = layoutParts.find(part => part.image.name === signatureName)?.box;
       const motif = layoutParts.find(part => part.image.name === 'Estampa central')?.box;
       // Keep whole-art imports intact, even when separate layers have individual destinations.
       const intact = parts.length === 1 && parts[0].box.w === 1 && parts[0].box.h === 1;
