@@ -9,15 +9,15 @@
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
   const models = {
-    short: {source:'binarycloth-tee.js',factory:'makeSBBinaryClothTee',registered:true,openPanels:true,
+    short: {source:'binarycloth-tee.js',factory:'makeSBBinaryClothTee',registered:true,openPanels:true,chestSpan:[.695,.701],
       detail:'binarycloth-tee-color.webp',relief:'binarycloth-tee-normal.webp',material:'binarycloth-tee-material.webp',normalY:1,
       // Mean surface normals across a 6 cm transfer on each outer sleeve.
       sleeveViews:{leftSleeve:[88,17],rightSleeve:[-84,17]},
       credit:{author:'Men Regular Apparel Fit Sporty T-Shirt by BINARYCLOTH',source:'https://sketchfab.com/3d-models/men-regular-apparel-fit-sporty-t-shirt-4d055bb8c1e04549a4b2dac7b27ebb2c'}},
-    long: {source:'studio-long.js',detail:'studio-long-light.webp',relief:'studio-long-normal.webp',
+    long: {source:'studio-long.js',detail:'studio-long-light.webp',relief:'studio-long-normal.webp',chestSpan:[.771,.756],
       factory:'makeSBStudioLong',registered:true,openPanels:true,normalY:1,
       credit:{author:'Dickies Long Sleeve Shirt by Kodie Russell',source:'https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e'}},
-    jacket: {source:'hoodie.js', factory:'makeSBHoodieMesh',
+    jacket: {source:'hoodie.js', factory:'makeSBHoodieMesh',chestSpan:[.874,.788],
       credit:{author:'Hoodie by Virtual Pandora',source:'https://sketchfab.com/3d-models/hoodie-97611a53e3b846f69e0655b210f72b2f'}}
   };
   const geometries = new Map();
@@ -515,6 +515,40 @@
     };
   }
 
+  // Flat chest landmarks are measured between the armholes, while the native
+  // UV ruler also includes the fabric turning around the ribcage. chestSpan
+  // is the projected seam-to-seam width at V=.30 divided by the X tangent
+  // of the native print chart between U=.40 and .60, measured on each mesh.
+  function chestU(type, side, x, y) {
+    const offset=x-.5, distance=Math.abs(offset);
+    const chest=smooth(.07,.19,y)*(1-smooth(.50,.74,y));
+    const lateral=smooth(.065,.175,distance)*(1-smooth(.35,.50,distance));
+    return x-offset*(1-models[type].chestSpan[side])*chest*lateral;
+  }
+  function registerChest(type, face, layers, groups) {
+    const members=new Map(layers.map(layer=>[layer.id,layer]));
+    const grouped=new Set();
+    function position(parts) {
+      if (!parts.length) return;
+      const left=Math.min(...parts.map(p=>p.x-p.w/2)),right=Math.max(...parts.map(p=>p.x+p.w/2));
+      const halfHeight=p=>(p.h || p.w*p.panelAspect/p.aspect || 0)/2;
+      const top=Math.min(...parts.map(p=>p.y-halfHeight(p))),bottom=Math.max(...parts.map(p=>p.y+halfHeight(p)));
+      const x=(left+right)/2, y=(top+bottom)/2, u=chestU(type,face,x,y);
+      // BinaryCloth uses the patternmaker's developed UVs. Measure the local
+      // fabric on that mesh for compact transfers on the pectoral panels.
+      const chart=type==='short' && Math.abs(u-x)>.003 && right-left<.36 && bottom>top && bottom-top<.32
+        ? {u,v:y,w:right-left,h:bottom-top} : null;
+      for (const part of parts) { part.x+=u-x; part.chart=chart; }
+    }
+    for (const group of groups || []) {
+      const parts=group.layerIds.map(id=>members.get(id)).filter(Boolean);
+      position(parts);
+      for (const part of parts) grouped.add(part);
+    }
+    // Translate a decal in its original chart, preserving the print dimensions
+    // and the offsets among its grouped components as the camera orbits.
+    for (const layer of layers) if (!grouped.has(layer)) position([layer]);
+  }
   function sceneFrom(options) {
     const pkg=options.pkg;
     const ref=options.reference || (pkg && window.SBPackage?.referenceFor?.(pkg)) || {};
@@ -524,10 +558,12 @@
       const byFace=options.layers || options.layersBySide;
       let items=byFace?.[face];
       if (!items && pkg?.sides?.[face]) items=SBPackage.getLayers(pkg,options.model||'reference',face,options.garment||'short');
-      return (items||[]).filter(layer=>layer.src).map(layer=>({
-        src:layer.src, x:layer.x??.5, y:layer.y??.4, w:layer.w??.32, h:layer.h,
+      const panel=(items||[]).filter(layer=>layer.src).map(layer=>({
+        id:layer.id, src:layer.src, x:layer.x??.5, y:layer.y??.4, w:layer.w??.32, h:layer.h,
         aspect:layer.aspect, panelAspect:layer.panelAspect || (i<2?width/length:sleeveWidth/sleeveLength)
       }));
+      if (i<2) registerChest(options.garment || 'short',i,panel,pkg?.groups?.[face]);
+      return panel;
     });
     const color=options.color || options.fabric || 'white', poly=options.material==='polyester' && (!options.garment || options.garment==='short');
     const hex = typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color);
@@ -547,10 +583,54 @@
     return a.layers.every((list,face)=>list.length===b.layers[face].length && list.every((layer,index)=>{
       const other=b.layers[face][index];
       return layer.src===other.src && layer.x===other.x && layer.y===other.y && layer.w===other.w &&
-        layer.h===other.h && layer.aspect===other.aspect && layer.panelAspect===other.panelAspect;
+          layer.h===other.h && layer.aspect===other.aspect && layer.panelAspect===other.panelAspect &&
+          layer.chart?.u===other.chart?.u && layer.chart?.v===other.chart?.v &&
+          layer.chart?.w===other.chart?.w && layer.chart?.h===other.chart?.h;
     }));
   }
-  async function artAtlas(scene,size,cache) {
+  const bodyTriangles=new WeakMap();
+  function surfaceRuler(vertices,side,frame) {
+    // Index the native triangles once. Orbiting never recalculates a transfer.
+    const cells=12;
+    const cell=n=>clamp(Math.floor(n*cells),0,cells-1);
+    let index=bodyTriangles.get(vertices);
+    if (!index) {
+      index=Array.from({length:2*cells*cells},()=>[]);
+      for (let a=0; a<vertices.length; a+=3*vertexStride) {
+        const region=vertices[a+11];
+        if (region!==0 && region!==1) continue;
+        const b=a+vertexStride,c=b+vertexStride;
+        const x=[vertices[a+9],vertices[b+9],vertices[c+9]], y=[vertices[a+10],vertices[b+10],vertices[c+10]];
+        const lastX=cell(Math.max(...x)), lastY=cell(Math.max(...y));
+        for (let j=cell(Math.min(...y));j<=lastY;j++)
+          for (let i=cell(Math.min(...x));i<=lastX;i++) index[(region*cells+j)*cells+i].push(a);
+      }
+      bodyTriangles.set(vertices,index);
+    }
+    function point(u,v) {
+      for (const a of index[(side*cells+cell(v))*cells+cell(u)]) {
+        const b=a+vertexStride,c=b+vertexStride, x=vertices[a+9],y=vertices[a+10];
+        const bx=vertices[b+9]-x,by=vertices[b+10]-y,cx=vertices[c+9]-x,cy=vertices[c+10]-y;
+        const det=bx*cy-cx*by;
+        if (!det) continue;
+        const s=((u-x)*cy-(v-y)*cx)/det,t=(bx*(v-y)-by*(u-x))/det;
+        if (s>=0 && t>=0 && s+t<=1) return [0,1,2].map(k=>(1-s-t)*vertices[a+k]+s*vertices[b+k]+t*vertices[c+k]);
+      }
+    }
+    function length(du,dv) {
+      let length=0, previous;
+      for (let i=0;i<=8;i++) {
+        const step=i/8-.5,next=point(frame.u+du*step,frame.v+dv*step);
+        if (!next) return 0;
+        if (previous) length+=Math.hypot(next[0]-previous[0],next[1]-previous[1],next[2]-previous[2]);
+        previous=next;
+      }
+      return length;
+    }
+    const across=length(frame.w,0), down=length(0,frame.h);
+    return across && down ? (52/72)*(frame.w/frame.h)*(down/across) : 1;
+  }
+  async function artAtlas(scene,size,cache,vertices) {
     const sourceFor=src=>window.PRINT_LOCAL_SOURCES?.[src] || window.PRINT_DATA?.[src] || src;
     const used=new Set(scene.layers.flat().map(layer=>layer.src));
     for (const src of cache.keys()) if (!used.has(src)) cache.delete(src);
@@ -565,13 +645,17 @@
     const ctx=atlas.getContext('2d'), tile=size/2;
     ctx.imageSmoothingQuality='high';
     scene.layers.forEach((list,index)=>{
+      const rulers=new Map();
       ctx.save(); ctx.translate((index%2)*tile,Math.floor(index/2)*tile);
       ctx.beginPath();ctx.rect(0,0,tile,tile);ctx.clip();
       for (const layer of list) {
         const image=images.get(layer.src);
         const aspect=layer.aspect || image.naturalWidth/image.naturalHeight;
-        const w=tile*layer.w, h=tile*(layer.h || layer.w*layer.panelAspect/aspect);
-        ctx.drawImage(image,layer.x*tile-w/2,layer.y*tile-h/2,w,h);
+        const frame=layer.chart;
+        if (frame && !rulers.has(frame)) rulers.set(frame,surfaceRuler(vertices,index,frame));
+        const scale=frame?rulers.get(frame):1, x=frame?frame.u+(layer.x-frame.u)*scale:layer.x;
+        const w=tile*layer.w*scale, h=tile*(layer.h || layer.w*layer.panelAspect/aspect);
+        ctx.drawImage(image,x*tile-w/2,layer.y*tile-h/2,w,h);
       }
       ctx.restore();
     });
@@ -587,7 +671,12 @@
         ctx.lineWidth=tile/320;ctx.strokeStyle='rgba(245,247,237,.56)';ctx.beginPath();
         for(let cm=5; cm<width/2; cm+=5) {
           const offset=tile*cm/width;
-          for(const x of [tile/2-offset,tile/2+offset]) {ctx.moveTo(x,0);ctx.lineTo(x,tile);}
+          for(const x of [tile/2-offset,tile/2+offset]) {
+            if(face<2) {
+              ctx.moveTo(x,0);
+              for(let row=1;row<=32;row++) ctx.lineTo(tile*chestU(scene.garment,face,x/tile,row/32),tile*row/32);
+            } else {ctx.moveTo(x,0);ctx.lineTo(x,tile);}
+          }
         }
         for(let cm=5; cm<length; cm+=5) {
           const y=tile*cm/length;ctx.moveTo(0,y);ctx.lineTo(tile,y);
@@ -764,7 +853,7 @@
         if(destroyed || version!==revision) return false;
         if(!gpu || type!==activeModel) initialize(type,geometry);
         if(!sameArt(uploadedScene,scene)) {
-          const next=scene, atlas=await artAtlas(next,gpu.atlasSize,cache);
+          const next=scene, atlas=await artAtlas(next,gpu.atlasSize,cache,geometry);
           if(destroyed || version!==revision) return false;
           gpu.upload(0,atlas);uploadedScene=next;
         }

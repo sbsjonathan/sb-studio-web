@@ -9,7 +9,7 @@
 
   const fabrics = {
     black: { name:'Preto', color:'#202123', rgb:[34,35,37], contrast:1.4, sheen:21 },
-    white: { name:'Branca', color:'#f2f1ee', rgb:[226,225,222], contrast:.66, sheen:0 },
+    white: { name:'Branca', color:'#f2f1ee', rgb:[238,238,236], contrast:.66, sheen:0 },
     blue: { name:'Azul', color:'#364f9b', rgb:[37,77,151], contrast:1.06, sheen:12 },
     red: { name:'Vermelho', color:'#b43c41', rgb:[166,40,49], contrast:1.06, sheen:12 },
     yellow: { name:'Amarelo', color:'#e8b920', rgb:[232,185,32], contrast:.85, sheen:4 },
@@ -154,13 +154,15 @@
       return Math.max(.025, ratio);
     });
     const shirt = {mask, light, textileLight:light, foldLight:light, reference, illumination,
+      edges:clothEdgeSamples(mask, width, height),
       left, top, w:right-left+1, h:bottom-top+1, width, height};
-    if (reference < 48 && lightGain < .75) {
+    if (reference < 48) {
       // In a dark jersey a single camera code value used to pull the lettering
       // sideways. Separate the relief of the folds from photographed fiber detail.
       const normalized = Uint8ClampedArray.from(light, lum => 128 * illumination[lum]);
       const folds = smoothCloth(shirt, normalized, Math.max(2, Math.round(shirt.h * .007)));
-      for (let i = 0; i < count; i++) normalized[i] = .70 * normalized[i] + .30 * folds[i];
+      const yarn = smoothCloth(shirt, normalized, 1);
+      for (let i = 0; i < count; i++) normalized[i] = .25 * normalized[i] + .55 * yarn[i] + .20 * folds[i];
       shirt.textileLight = normalized;
       shirt.foldLight = folds;
       shirt.reference = 128;
@@ -168,6 +170,32 @@
     }
     shirt.shade = Float32Array.from(shirt.illumination, ratio => clamp(.19 + .78 * Math.pow(ratio, .85), .28, 1.12));
     return shirt;
+  }
+
+  // At a curl or a seam a photograph already mixes the cloth with its
+  // surroundings. Keep a nearby sample of pure cloth for those pixels.
+  function clothEdgeSamples(mask, width, height) {
+    const offsets = [];
+    for (let dy = -5; dy <= 5; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const distance = dx * dx + dy * dy;
+        if (distance > 0 && distance <= 25) offsets.push({dx, dy, distance});
+      }
+    }
+    offsets.sort((a,b) => a.distance - b.distance);
+    const pairs = [];
+    for (let i = 0; i < mask.length; i++) {
+      if (!mask[i] || mask[i] === 255) continue;
+      const x = i % width, y = Math.floor(i / width);
+      for (const {dx, dy} of offsets) {
+        if (x+dx < 0 || x+dx >= width || y+dy < 0 || y+dy >= height) continue;
+        const source = i + dy * width + dx;
+        if (mask[source] < 250) continue;
+        pairs.push(i, source);
+        break;
+      }
+    }
+    return Int32Array.from(pairs);
   }
 
   // Masked separable filter for illumination; hair, skin, and the studio cannot bleed into the cloth.
@@ -252,7 +280,13 @@
     const tones = new Uint8ClampedArray(256 * 3);
     for (let lum = 0; lum < 256; lum++) {
       const ratio = shirt.illumination[lum];
-      const diffuse = Math.pow(ratio, contrast + (polyester ? .06 : 0));
+      let diffuse = Math.pow(ratio, contrast + (polyester ? .06 : 0));
+      // Camera blacks in the base shirt compress its shadow detail. Light
+      // dyes still receive diffuse studio light inside those same creases.
+      if (diffuse < .84) {
+        const depth = .84 - diffuse;
+        diffuse += smoothstep(42, 202, average) * depth * depth / (.46 + depth);
+      }
       const highlight = (polyester ? 0 : sheen) * Math.pow(Math.max(0, ratio - .86), 1.45);
       for (let c = 0; c < 3; c++) {
         const light = tint[c] * diffuse + highlight;
@@ -265,14 +299,23 @@
       }
     }
     const pixels = new Uint8ClampedArray(photo.data);
+    const levels = polyester ? polyester.clean : shirt.textileLight;
+    const edges = shirt.edges;
+    let edge = 0;
     for (let i = 0; i < shirt.mask.length; i++) {
       const opacity = shirt.mask[i];
       if (!opacity) continue;
-      const p = i * 4, t = (polyester ? polyester.clean[i] : shirt.textileLight[i]) * 3;
+      let sample = i;
+      if (edges[edge] === i) { sample = edges[edge + 1]; edge += 2; }
+      const p = i * 4, t = levels[sample] * 3, alpha = opacity / 255;
       for (let c = 0; c < 3; c++) {
         const diffuse = tones[t + c];
-        const value = polyester ? displayValue[Math.min(4095, linearValue[diffuse] + polyester.sheen[i])] : diffuse;
-        pixels[p + c] += (value - pixels[p + c]) * opacity / 255;
+        const value = polyester ? displayValue[Math.min(4095, linearValue[diffuse] + polyester.sheen[sample])] : diffuse;
+        if (opacity === 255) pixels[p + c] = value;
+        else {
+          const foreground = clamp(photo.data[p + c] - alpha * photo.data[sample * 4 + c], 0, 255 - opacity);
+          pixels[p + c] = foreground + alpha * value;
+        }
       }
     }
     const ctx = surface(photo.width, photo.height);

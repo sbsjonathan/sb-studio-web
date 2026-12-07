@@ -237,7 +237,7 @@
       if(ticket!==plateRequest) return;
       const plate=window.SB_PLATES(state.model,state.side,state.garment);
       const canvas=document.createElement('canvas');
-      const fresh=await window.Mockup.mount(canvas,{plate:plate.src,mask:plate.mask,printMask:plate.printMask,projection:plate.projection,technical:plate.technical,referenceBack:plate.referenceBack,studioRegistration:plate.studioRegistration,garment:state.garment,side:state.side,model:state.model,deferFirstFrame:true});
+      const fresh=await window.Mockup.mount(canvas,{...plate,plate:plate.src,garment:state.garment,side:state.side,model:state.model,deferFirstFrame:true});
       if(ticket!==plateRequest) return;
       renderer=fresh;
       activePackage=record;

@@ -87,6 +87,22 @@
     return tangent*flat + rest*w*(a+w*(3-2*a-b+w*(a+b-2)));
   }
 
+  // Across the facing pectorals a centimetre of ink follows the same ruler
+  // horizontally and vertically. Reserve the remaining fabric for the roll
+  // towards the side seam, with a continuous tangent and no fold-over.
+  function chestWrap(q, tangent) {
+    const flat = Math.min(.75, .91/tangent);
+    if (q <= flat) return tangent*q;
+    const rest = 1-tangent*flat;
+    const t = (q-flat)/(1-flat), slope = tangent*(1-flat)/rest;
+    return tangent*flat + rest*slope*t/(1+(slope-1)*t);
+  }
+
+  function smoothstep(start,end,x) {
+    const t = clamp((x-start)/(end-start),0,1);
+    return t*t*(3-2*t);
+  }
+
   // Shape-preserving splines between the measured rows. A narrowing waist or
   // a raised hem must not cause a kink through text or overshoot a side seam.
   function interpolateRows(levels, rows) {
@@ -128,28 +144,39 @@
     const back = face === 'back', cut = options.garment || 'short';
     const rows = back ? rearRows(options.projection) : front[model][cut];
     if (!rows) return null;
-    const {v, samples} = interpolateRows(measuredLevels(rows), rows);
+    const {v:photoV, samples} = interpolateRows(measuredLevels(rows), rows);
     const yaw = rotations[model][back ? 1 : 0];
     const hidden = Math.abs(yaw)/180;
     const start = yaw < 0 ? hidden : 0, end = yaw > 0 ? 1-hidden : 1;
-    const u = Array.from({length:17}, (_,i) =>
-      i < 8 ? start + (.5-start)*i/8 : .5 + (end-.5)*(i-8)/8);
+    const u = Array.from({length:33}, (_,i) =>
+      i < 16 ? start + (.5-start)*i/16 : .5 + (end-.5)*(i-16)/16);
     const top = rows[0], hem = rows[rows.length-1];
     // One horizontal centimetre at the sternum uses the local vertical scale
     // and the actual project measurements; take yaw into account only once.
     const bodyAspect = Number.isFinite(options.bodyAspect) && options.bodyAspect>0 ? options.bodyAspect : 52/72;
     const length = Math.hypot(hem[2]-top[2],hem[3]-top[3]);
     const horizontalScale = bodyAspect*Math.cos(yaw*Math.PI/180);
+    const facing = back ? 0 : 1-smoothstep(8,24,Math.abs(yaw));
+    // The bust can be closer or farther from the camera than the shoulder
+    // and hem. Calibrate its local centimetres from the armhole rows in both
+    // axes. The outer fifth of the panel continues around the sides.
+    const chestHalf = Math.min(...rows.slice(1,3).map(([lx,,cx,,rx]) => Math.min(cx-lx,rx-cx)));
+    const chestScale = clamp(chestHalf/(length*horizontalScale*.40),.76,1);
+    const v = photoV.map(t => t + (t-.31)*(1/chestScale-1)*facing*
+      smoothstep(.03,.17,t)*(1-smoothstep(.46,.72,t)));
     const points = samples.map(([lx,ly,cx,cy,rx,ry], j) => {
       const lo=Math.max(0,j-1), hi=Math.min(samples.length-1,j+1);
       const scale=Math.hypot(samples[hi][2]-samples[lo][2],samples[hi][3]-samples[lo][3])/(v[hi]-v[lo]);
-      const chestTangent = clamp(scale,.80*length,1.20*length)*horizontalScale;
+      const chestTangent = clamp(scale,.68*length,1.24*length)*horizontalScale;
       const slope = clamp((ry-ly)/(rx-lx), -.14, .14);
+      const facingChest = facing*smoothstep(.08,.20,v[j])*(1-smoothstep(.50,.70,v[j]));
       return u.map(s => {
         const left = s < .5, distance = left ? cx-lx : rx-cx;
         const half = left ? .5-start : end-.5;
         const q = Math.abs(s-.5) / half;
-        const progress = wrap(q, clamp(chestTangent*half/distance, .7, 2.2));
+        const tangent = clamp(chestTangent*half/distance, .7, 2.2);
+        const rounded = wrap(q,tangent);
+        const progress = rounded + facingChest*(chestWrap(q,tangent)-rounded);
         const dx = (left ? -1 : 1)*distance*progress;
         const edgeY = left ? ly : ry;
         let y = cy + slope*dx + (edgeY-cy-slope*(left ? lx-cx : rx-cx))*progress*progress;

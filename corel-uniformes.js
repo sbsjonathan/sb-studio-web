@@ -8,7 +8,7 @@
   window.SBCorelUniformes = [
     ['01-Restore.cdr', 'Restore', ['Estampa central', signature], 'c3a0cec3d79cb86f830f7030378dcacb5fff674570a34c500ce1173635d65ade', [{...front, placement:'chest-and-hem'}]],
     ['02-Apple-vazado.cdr', 'Apple vazado', ['Maçã', 'Folha'], '129ea19c64c6436adcbce8038e82e648991ed9782ebd1e8ceebc98e4d09ffb93'],
-    ['03-frase&.cdr', 'iPhone & Reparo', [], '70f2ae074493d1de81d6d19ba9ebfd238a1682d0d0927cc6bf18bbcaf88ff1d5', [{label:'Peito · frente', side:'front'}, hem]],
+    ['03-frase&.cdr', 'iPhone & Reparo', [], '70f2ae074493d1de81d6d19ba9ebfd238a1682d0d0927cc6bf18bbcaf88ff1d5', [{label:'Peito · frente', side:'front', nativeSvg:'03-peito.svg'}, hem]],
     ['04.11-B-SB-Apple-final.cdr', 'SB Apple · 04.11-B', ['Monograma', 'SB Apple'], '708be7839d1de1c7e8cd6c3d346714f923bd9c8c5ab4c01e68266f7d9d8c03e9', [front], ['Layer1001']],
     ['05-Sinal-Wi-Fi-e-bateria.cdr', 'Sinal, Wi-Fi e bateria', ['Sinal celular', 'Wi-Fi', 'Bateria', signature], '455581971ded45d17ef7a29dd1e84b98b0f916f60099a42c95afa5090a18c368', [hemLayout]],
     ['06-Bateria-e-raio.cdr', 'Bateria e raio', ['Bateria', 'Raio', signature], '1c921d7227e5b892d7dcfa8d94b5209307c5af95cfe6d35c0e67c4a040d78527', [hemLayout]],
@@ -20,7 +20,8 @@
     ]]
   ].map(([fileName, title, layerNames, sha256, pages = [front], hiddenGroupIds = []]) => ({
     fileName, title, layerNames, sha256, pages, hiddenGroupIds,
-    revision:pages.some(page => ['hem-right','hem-layout','chest-and-hem'].includes(page.placement)) ? sha256 + '.hem-1' : sha256,
+    revision:sha256 + (pages.some(page => ['hem-right','hem-layout','chest-and-hem'].includes(page.placement)) ? '.hem-1' : '') +
+      (pages.some(page => page.nativeSvg) ? '.curves-1' : ''),
     thumbnail:'assets/corel-uniformes/' + fileName.slice(0, 2) + '.png'
   }));
 })();

@@ -606,6 +606,7 @@
     for (const im of pkg.images) validImages.set(im, im.src);
     restoreLegacySignatures(pkg);
     await window.SBHemLegacy?.restoreWholePages(pkg);
+    await window.SBFraseLegacy?.restore(pkg);
     return pkg;
   }
   async function read(file) {

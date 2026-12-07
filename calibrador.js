@@ -427,7 +427,7 @@
       const canvas = document.createElement('canvas');
       canvas.id = 'preview';
       canvas.setAttribute('aria-label',[plate.referenceBack?'Referência de estúdio':'Foto',faces[side],$('model').selectedOptions[0].text].join(' · '));
-      const fresh = await window.Mockup.mount(canvas, {plate:plate.src, mask:plate.mask, printMask:plate.printMask, projection:plate.projection, technical:plate.technical, referenceBack:plate.referenceBack, garment, editSurface:side, deferFirstFrame:true});
+      const fresh = await window.Mockup.mount(canvas, {...plate, plate:plate.src, garment, model, side:photoFace, editSurface:side, deferFirstFrame:true});
       if (ticket !== viewToken) return;
       fresh.setReference(physical()||null,photoFace,model);
       await fresh.set(drawing());

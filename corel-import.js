@@ -4,6 +4,7 @@
   const el = id => document.getElementById(id);
   const unitBox = { x: 0, y: 0, w: 1, h: 1 };
   const signatureName = 'Assinatura inferior';
+  const decodeSvg = data => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
 
   async function catalogMetadata(file) {
     const name = file.name.replace(/\.svg$/i, '.cdr').toLowerCase();
@@ -25,8 +26,14 @@
     if (isSvg && (!file.size || file.size > 24*1024*1024)) throw Error('Escolha um SVG de até 24 MB.');
     const [doc, known] = await Promise.all([isSvg ? file.text().then(svg => ({pages:[svg]})) : window.SBCorel.read(file), catalogMetadata(file)]);
     if (isSvg && entry?.extraPages) {
-      const decode = data => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
-      doc.pages.push(...entry.extraPages.map(decode));
+      doc.pages.push(...entry.extraPages.map(decodeSvg));
+    }
+    if (!isSvg && known?.pages.some(page => page.nativeSvg)) {
+      const bundled = window.SB_UNIFORMES?.find(art => art.code === known.fileName.slice(0, 2));
+      const svgPages = bundled && /\.svg$/i.test(bundled.name) ? [bundled.data, ...(bundled.extraPages || [])] : bundled?.nativePages;
+      known.pages.forEach((page, i) => {
+        if (page.nativeSvg && svgPages?.[i]) doc.pages[i] = decodeSvg(svgPages[i]);
+      });
     }
     if (!doc.pages?.length) throw new Error('O arquivo não contém uma página legível.');
     // Converted catalogue pages may contain artwork on the Corel pasteboard, outside the paper.

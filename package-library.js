@@ -75,6 +75,7 @@
     if (!record) throw new Error('Abra novamente o arquivo desta estampa.');
     window.SBPackage.restoreLegacySignatures(record.pkg);
     await window.SBHemLegacy?.restoreWholePages(record.pkg);
+    await window.SBFraseLegacy?.restore(record.pkg);
     return record;
   }
   window.SBPackageLibrary = {list,store,get};
