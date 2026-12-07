@@ -172,7 +172,23 @@
       bounds:{halfWidth:504, top:30, bottom:916}};
   }
 
+  // Outside of one sleeve laid flat, with the centre of the sleeve head as
+  // the shoulder datum. The long cuff and its ribbing belong to the same ruler.
+  function sleeve(type) {
+    const short = type === 'short', length = short ? 200 : 600, cuff = short ? 80 : 54;
+    const band = type === 'jacket' ? 39 : short ? 8 : 16;
+    const edge = length - band;
+    const outline = symmetric(0, [[42,0,70,23,90,54],
+      [87,length*.52,cuff+3,edge,cuff,length], [cuff*.45,length,0,length]]);
+    const art = pair(stitch('M0 '+(edge-3)+' H'+(cuff+1))) +
+      (short ? '' : path('M-'+(cuff+2)+' '+edge+' H'+(cuff+2)+' L'+cuff+' '+length+
+        ' H-'+cuff+'Z','band'));
+    return {outline, printable:outline, art, left:-90, right:90, shoulder:0, hem:length,
+      bounds:{halfWidth:90,top:0,bottom:length}};
+  }
+
   function get(type, side) {
+    if (side === 'leftSleeve' || side === 'rightSleeve') return sleeve(type);
     return type === 'jacket' ? hoodie(side === 'back') : tee(type, side === 'back');
   }
   window.SBFlatPatterns = {get};

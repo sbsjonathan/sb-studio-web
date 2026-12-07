@@ -157,6 +157,14 @@
       const p=lower.unproject(x,y);
       return lower.includes(p.x,p.y);
     }
+    function rasterRegion(left,top,width,height,density) {
+      const area=upper.rasterRegion(left,top,width,height,density);
+      const forearm=lower.rasterRegion(left,top,width,height,density);
+      for(let i=0;i<forearm.us.length;i++) if(Number.isFinite(forearm.us[i])) {
+        area.us[i]=forearm.us[i]; area.vs[i]=forearm.vs[i];
+      }
+      return area;
+    }
     let atlas;
     return {
       project:(u,v)=>which(u,v).project(u,v),
@@ -172,16 +180,8 @@
         const [a,b]=rects, x=Math.min(a.x,b.x), y=Math.min(a.y,b.y);
         return {x,y,w:Math.max(a.x+a.w,b.x+b.w)-x,h:Math.max(a.y+a.h,b.y+b.h)-y};
       },
-      raster() {
-        if(!atlas) {
-          atlas=upper.raster();
-          const overlay=lower.raster();
-          for(let i=0;i<geometry.w*geometry.h;i++) if(Number.isFinite(overlay.us[i])) {
-            atlas.us[i]=overlay.us[i]; atlas.vs[i]=overlay.vs[i];
-          }
-        }
-        return atlas;
-      }
+      rasterRegion,
+      raster:()=>atlas ||= rasterRegion(0,0,geometry.w,geometry.h,1)
     };
   }
 

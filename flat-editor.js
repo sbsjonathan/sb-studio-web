@@ -20,10 +20,7 @@
     const transform='translate('+ox+' '+oy+') scale('+dx+' '+dy+')';
     const cache=new Map(),masks=new WeakMap();
     let current=[],request=0;
-    const bounds=layer=>{
-      const height=layer.w*geometry.aspect/layer.aspect;
-      return {x:layer.x-layer.w/2,y:layer.y-height/2,w:layer.w,h:height};
-    };
+    const bounds=layer=>window.SBPackage.layerBounds(layer,geometry.aspect);
     function source(layer) {
       if(!cache.has(layer.src)) {
         const image=new Image();image.src=layer.src;

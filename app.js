@@ -47,7 +47,7 @@
     clearTimeout(detailTimer);
     detailTimer = setTimeout(queuePaint,100);
   }
-  window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'),{
+  const camera=window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'),{
     onZoom(scale) { zoom=scale; refreshDetail(); }
   });
   new ResizeObserver(refreshDetail).observe($('stage'));
@@ -291,19 +291,33 @@
       toast(error.message);
     }
   }
-  function selectPrint(id,originalInk=false,side=state.side,cut=state.garment) {
+  function selectPrint(id) {
     if(!hasPrint(id)) return;
-    const previousCut=state.garment;
-    if(cut!==previousCut) applyCut(cut);
-    const changedView=state.side!==side || state.garment!==previousCut;
-    state.side=side;
+    ++openSequence;
     state.print=id;
-    if(originalInk) state.ink='original';
     refreshControls();
-    if(renderer && !changedView) loadArt(id);
+    if(renderer) loadArt(id);
     else loadView();
     persist();
     bringCardIntoView();
+  }
+  function openProject(record,query) {
+    const pkg=record.pkg, side=query?.get('lado'), model=query?.get('modelo');
+    const oldModel=state.model, oldSide=state.side, oldCut=state.garment;
+    Object.assign(state,base,{print:record.id});
+    state.side=side==='front' || side==='back' ? side :
+      pkg.sides.front.length || !pkg.sides.back.length ? 'front' : 'back';
+    if(models.some(item=>item.id===model)) state.model=model;
+    applyCut(pkg.reference?.garment || query?.get('peca'));
+    activePackage=record;
+    photoLayers=[];
+    camera.reset();
+    camera.setHand(false);
+    refreshControls();
+    persist();
+    bringCardIntoView();
+    return renderer && oldModel===state.model && oldSide===state.side && oldCut===state.garment
+      ? loadArt(record.id) : loadView();
   }
   function stepArt(direction) {
     const index = catalog.findIndex(art => art.id === state.print);
@@ -370,9 +384,11 @@
     $('export').disabled = true;
     try {
       if (scheduled) await paint();
-      const blob=await renderer.exportBlob();
+      const target=renderer;
+      if(!target || $('stage').dataset.state!=='ready') return;
       const garmentSlug={short:'manga-curta',long:'manga-longa',jacket:'casaco'}[state.garment];
       const filename=['SB-STUDIO',state.print,preset().file,garmentSlug,effectiveMaterial()==='cotton'?'algodao':'poliester',state.side==='back'?'costas':'frente'].join('-')+'.png';
+      const blob=await target.exportBlob();
       const file=new File([blob],filename,{type:'image/png'});
       if(navigator.maxTouchPoints>0 && navigator.canShare?.({files:[file]})){
         try {await navigator.share({files:[file],title:'SB STUDIO'});return;}
@@ -389,47 +405,59 @@
     } catch { toast('Falha ao exportar a prévia. Tente novamente.'); }
     finally { exporting = false; $('export').disabled = $('stage').dataset.state !== 'ready'; }
   });
-  let watchedFolder=null, checkingFolder=false, importing=false;
-  async function importFiles(files,fromFolder,background=false){
+  let watchedFolder=null, folderRequest=0, openSequence=0, scanning=null, importQueue=Promise.resolve();
+  function importFiles(files,fromFolder,open=true,folderEntries,sequence=open ? ++openSequence : openSequence){
+    const work=importQueue.then(()=>readFiles(files,fromFolder,open,folderEntries,sequence));
+    importQueue=work.catch(()=>{});
+    return work;
+  }
+  async function readFiles(files,fromFolder,open,folderEntries,sequence){
     const accepted=new Set();
-    if(importing) return accepted;
-    const selected=fromFolder ? files.filter(file=>/\.sbestampa(?:\.json)?$/i.test(file.name))
-      .sort((a,b)=>a.lastModified-b.lastModified || a.name.localeCompare(b.name,'pt-BR')) : files;
+    const selected=fromFolder ? files.filter(file=>/\.sbestampa(?:\.json)?$/i.test(file.name)) : files;
+    let siblings;
+    if(folderEntries) siblings=new Map(folderEntries.map(e=>[e.file,e.sibling]));
+    else if(fromFolder) {
+      const path=file=>file.webkitRelativePath?.split('/').slice(1).join('/') || file.name;
+      selected.sort((a,b)=>path(a).localeCompare(path(b),'pt-BR',{numeric:true}));
+      siblings=await window.SBPackageFolder.siblingPaths(selected.map(file=>({file,path:path(file)})));
+    }
     const status=$('package-status');
     status.hidden=false;
     if(!selected.length){status.textContent='Nenhum arquivo .sbestampa encontrado.';return accepted;}
-    const failures=[],opened=new Map(),cuts=new Map();
-    let transient=false;
-    importing=true;
-    $('import-art').disabled=$('import-folder').disabled=$('refresh-folder').disabled=true;
-    try{
-      for(const [index,file] of selected.entries()){
-        status.textContent='Lendo '+(index+1)+' de '+selected.length+'…';
-        try{
-          const pkg=await window.SBPackage.read(file);
-          const {meta,temporary}=await window.SBPackageLibrary.store(pkg);
-          transient ||= temporary;
-          if(!temporary) accepted.add(file);
-          const oldIndex=catalog.findIndex(item=>item.id===meta.id);
-          if(oldIndex<0) catalog.push(meta); else catalog[oldIndex]=meta;
-          if(activePackage?.id===meta.id) activePackage=null;
-          const other=state.side==='front'?'back':'front';
-          opened.set(meta.id,pkg.sides[state.side].length || !pkg.sides[other].length ? state.side : other);
-          if(pkg.reference?.garment) cuts.set(meta.id,pkg.reference.garment);
-        }catch(error){failures.push(file.name+' — '+error.message);}
-      }
-      if(opened.size){
-        const chosen=opened.has(state.print)?state.print:opened.keys().next().value;
-        buildCatalog();
-        if(!background || opened.has(state.print)) {
-          selectPrint(chosen,!background,opened.get(chosen),background ? state.garment : cuts.get(chosen));
+    const failures=[],opened=new Set();
+    let chosen,transient=false;
+    for(const [index,file] of selected.entries()){
+      status.textContent='Lendo '+(index+1)+' de '+selected.length+'…';
+      try{
+        const pkg=await window.SBPackage.read(file,siblings?.get(file));
+        const {meta,revision,temporary}=await window.SBPackageLibrary.store(pkg);
+        transient ||= temporary;
+        if(!temporary) accepted.add(file);
+        const oldIndex=catalog.findIndex(item=>item.id===meta.id);
+        if(oldIndex<0) catalog.push(meta); else catalog[oldIndex]=meta;
+        opened.add(meta.id);
+        // Retain only the project about to be displayed, even for large folders.
+        if(open ? !fromFolder || !chosen || chosen.id===meta.id : meta.id===state.print) {
+          chosen={id:meta.id,revision,pkg};
         }
-        else refreshControls();
-      }
-      const summary=opened.size===1?'1 estampa aberta.':opened.size+' estampas abertas.';
-      status.textContent=[summary,transient?'Disponível apenas nesta sessão.':'',failures.length?failures.join(' · '):''].filter(Boolean).join(' ');
-      return accepted;
-    }finally{importing=false;$('import-art').disabled=$('import-folder').disabled=$('refresh-folder').disabled=false;}
+      }catch(error){failures.push(file.name+' — '+error.message);}
+    }
+    if(opened.size){
+      buildCatalog();
+      if(sequence!==openSequence) refreshControls();
+      else if(open) await openProject(chosen);
+      else if(opened.has(state.print)) {
+        const id=state.print;
+        const record=chosen?.id===id ? chosen : await window.SBPackageLibrary.get(id);
+        if(state.print!==id) return accepted;
+        activePackage=record;
+        if(renderer) await loadArt(state.print);
+        else await loadView();
+      } else refreshControls();
+    }
+    const summary=opened.size===1?'1 estampa aberta.':opened.size+' estampas abertas.';
+    status.textContent=[summary,transient?'Disponível apenas nesta sessão.':'',failures.length?failures.join(' · '):''].filter(Boolean).join(' ');
+    return accepted;
   }
   function bindPackageInput(buttonId,inputId){
     const input=$(inputId);
@@ -440,24 +468,26 @@
     $('package-status').textContent=text;
     $('package-status').hidden=false;
   }
-  async function scanFolder(background=false){
-    if(!watchedFolder || checkingFolder || importing) return;
-    checkingFolder=true;
+  async function scanFolder(background=false,open=false,sequence=openSequence){
+    if(!watchedFolder || (background && scanning)) return;
     const folder=watchedFolder,api=window.SBPackageFolder;
+    const ticket=folderRequest;
+    const scan={};scanning=scan;
     try{
       if(await api.permission(folder)!=='granted'){
         if(!background) describeFolder('Use Abrir pasta para autorizar a leitura de '+folder.name+'.');
         return;
       }
-      const changes=await api.changes(folder);
+      const changes=await api.changes(folder,open);
+      if(folderRequest!==ticket || sequence!==openSequence || folder!==watchedFolder) return;
       if(!changes.length){
         if(!background) describeFolder('Pasta '+folder.name+' em dia. Nenhuma estampa nova ou alterada.');
         return;
       }
-      const accepted=await importFiles(changes.map(item=>item.file),true,background);
+      const accepted=await importFiles(changes.map(e=>e.file),true,open,changes,sequence);
       for(const item of changes) if(accepted.has(item.file)) await api.ack(folder,item.path,item.stamp);
     }catch(error){if(!background) describeFolder('Falha ao ler a pasta. '+error.message);}
-    finally{checkingFolder=false;}
+    finally{if(scanning===scan) scanning=null;}
   }
   function useFolder(handle){
     watchedFolder=handle;
@@ -465,16 +495,17 @@
     if(handle) $('refresh-folder').title='Reler '+handle.name;
   }
   async function chooseFolder(){
-    if(checkingFolder || importing) return;
-    checkingFolder=true;
+    const ticket=++folderRequest;
+    const sequence=++openSequence;
     try{
       const folder=await window.SBPackageFolder.choose();
+      if(ticket!==folderRequest || sequence!==openSequence) return;
       if(!folder){$('package-folder').click();return;}
       await window.SBPackageFolder.remember(folder);
+      if(ticket!==folderRequest || sequence!==openSequence) return;
       useFolder(folder);
     }catch(error){if(error.name!=='AbortError') describeFolder(error.message);return;}
-    finally{checkingFolder=false;}
-    await scanFolder();
+    await scanFolder(false,true,sequence);
   }
   function applyCut(cut) {
     if(!Object.hasOwn(garments,cut)) return;
@@ -486,17 +517,14 @@
     if(hasPrint(wantedPrint)) state.print=wantedPrint;
     const query=new URLSearchParams(location.search);
     const linked=query.get('projeto');
-    if(linked && hasPrint(linked)){
-      try {
-        activePackage=await window.SBPackageLibrary.get(linked);
-        state.print=linked;state.ink='original';
-        const side=query.get('lado'),model=query.get('modelo');
-        if(models.some(item=>item.id===model)) state.model=model;
-        state.side=side==='front' || side==='back' ? side :
-          activePackage.pkg.sides.front.length || !activePackage.pkg.sides.back.length ? 'front' : 'back';
-        applyCut(activePackage.pkg.reference?.garment || query.get('peca'));
-      } catch(error) {toast(error.message);}
-    } else if(linked) toast('Abra o arquivo .sbestampa para carregar este projeto neste navegador.');
+    let linkedRecord;
+    if(linked){
+      try { linkedRecord=await window.SBPackageLibrary.get(linked); }
+      catch { toast('Abra o arquivo .sbestampa para carregar este projeto neste navegador.'); }
+      const url=new URL(location.href);
+      for(const key of ['projeto','lado','modelo','peca']) url.searchParams.delete(key);
+      try {history.replaceState(history.state,'',url.href);} catch {}
+    }
     buildControls();
     buildCatalog();
     bindPackageInput('import-art','package-files');
@@ -511,10 +539,11 @@
     enableSwipe($('cards'));
     enableSwipe(stage);
     bringCardIntoView();
-    await loadView();
+    if(linkedRecord) await openProject(linkedRecord,query);
+    else await loadView();
     try{
       const savedFolder=await window.SBPackageFolder.restore();
-      if(savedFolder && !watchedFolder && !checkingFolder){useFolder(savedFolder);scanFolder(true);}
+      if(savedFolder && !watchedFolder && !folderRequest){useFolder(savedFolder);scanFolder(true);}
     }catch{}
   }
   start();

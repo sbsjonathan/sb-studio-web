@@ -3,13 +3,13 @@
 
   const $ = id => document.getElementById(id);
   const api = window.SBPackage;
-  const faces = {front:'frente', back:'costas'};
+  const faces = {front:'frente', back:'costas', leftSleeve:'manga esquerda', rightSleeve:'manga direita'};
   const pct = n => Number((n * 100).toFixed(2));
   const formatted = n => pct(n).toLocaleString('pt-BR');
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-  const otherSide = () => side==='back'?'front':'back';
+  const otherSide = () => ({front:'back',back:'front',leftSleeve:'rightSleeve',rightSleeve:'leftSleeve'})[side];
   const physical = () => api.referenceFor(pkg);
-  const panelSize = () => physical() && api.panelFor(pkg,side);
+  const panelSize = () => physical() && api.panelFor(pkg,side,garment);
   const hasArt = () => Object.values(pkg.sides).some(layers=>layers.length);
   const rounded = n => Number(n.toFixed(3));
   const display = (element, value) => { element.hidden = !value; };
@@ -41,7 +41,8 @@
     $('production-kit').disabled = busy || !hasArt() || !physical();
     $('open-studio').disabled = busy || !hasArt();
     $('apply-reference').disabled = busy;
-    for (const id of ['open','import','uniformes-open','package-name','group-name']) $(id).disabled = busy;
+    for (const id of ['open','import','uniformes-open','package-name','group-name','model','garment','preview-fabric']) $(id).disabled = busy;
+    for (const button of $('side').children) button.disabled = busy;
     for (const id of ['copy','remove']) $(id).disabled = busy || !selected.size;
     $('undo').disabled = busy || !undoStack.length;
     $('redo').disabled = busy || !redoStack.length;
@@ -49,15 +50,18 @@
 
   const baseLayers = () => pkg.sides[side];
   const groups = () => pkg.groups?.[side] || [];
-  const overrideFor = id => pkg.overrides?.[[model, side, garment].join('/')]?.[id];
+  const overrideFor = id => !physical() && pkg.overrides?.[[model, side, garment].join('/')]?.[id];
   const exactGroup = () => groups().find(g => g.layerIds.length === selected.size && g.layerIds.every(id => selected.has(id)));
   const selectedFrom = layers => layers.filter(p => selected.has(p.id));
   const isFixedHem = layer => side === 'front' && layer.fixedHem === true;
 
+  function copyPackage(source) {
+    // Image payloads never change; editable placement and group metadata must be isolated.
+    const {images, ...meta} = source;
+    return {...JSON.parse(JSON.stringify(meta)), images:images.slice()};
+  }
   function snapshot() {
-    // Image payloads never change. History stores their references and clones editable metadata.
-    const {images, ...meta} = pkg;
-    return {pkg:{...JSON.parse(JSON.stringify(meta)), images:images.slice()}, model, garment, side, scope,mode,
+    return {pkg:copyPackage(pkg), model, garment, side, scope,mode,
       selected:[...selected], isolated, stateId};
   }
   function pushStep(stack, step) {
@@ -107,7 +111,8 @@
     clearTimeout(draftTimer); draftTimer=null;
     if(!ready) return Promise.resolve();
     const name=pkg.name;
-    const draftPkg=name.trim()?pkg:{...pkg,name:'Nova estampa'};
+    const draftPkg=copyPackage(pkg);
+    if (!name.trim()) draftPkg.name='Nova estampa';
     return window.SBMockupDraft.save({pkg:draftPkg,name,side,garment,model,mode,previewFabric,selected:[...selected],dirty,libraryRevision}).catch(()=>{
       if(!draftFailed) saveNotice('Rascunho local indisponível. Use Salvar edição para guardar seu trabalho.');
       draftFailed=true;
@@ -118,7 +123,7 @@
     if(ready) draftTimer=setTimeout(saveDraft,300);
   }
 
-  const refFields = {'ref-width':'widthCm','ref-length':'lengthCm'};
+  const refFields = {'ref-width':'widthCm','ref-length':'lengthCm','ref-sleeve-width':'sleeveWidthCm','ref-sleeve-length':'sleeveLengthCm'};
   function refreshReference() {
     const ref=physical();
     display($('reference'),!!ref);
@@ -145,7 +150,8 @@
     display($('stage'),mode!=='orbit'); display($('orbit-stage'),mode==='orbit');
     $('plane').classList.toggle('flat-plane',mode!=='photo');
     display($('pan-view'),mode!=='orbit');
-    display($('scope'),mode==='photo');
+    display($('scope'),legacy && mode==='photo');
+    for (const button of $('side').children) display(button,!legacy || !button.dataset.side.endsWith('Sleeve'));
     syncGrid();
     if(mode!=='orbit' && orbit) { orbit.destroy();orbit=null; }
   }
@@ -166,6 +172,7 @@
 
   function visibleLayers() {
     const parts = api.getLayers(pkg, model, side, garment);
+    if (physical()) return parts;
     if (scope !== 'base' || (mode==='photo' && !selected.size)) return parts;
     const bases = new Map(baseLayers().map(p => [p.id, p]));
     return parts.map(p => (mode!=='photo' || selected.has(p.id)) ? {...p, ...bases.get(p.id)} : p);
@@ -187,6 +194,7 @@
     return movable.length ? movable : items;
   }
   function selectedBox(items = positionLayers()) {
+    if (physical()) return envelope(items.map(p => api.layerBounds(p,p.panelAspect)));
     return scene && envelope(items.map(p => scene.bounds(p)));
   }
 
@@ -242,24 +250,26 @@
       for (const button of $('nudge').children) button.disabled = fixed;
       $('align-center').disabled = fixed;
       $('xlabel').textContent=panel?'Desvio do eixo central':'Centro X';
-      $('ylabel').textContent=panel?'Ombro ao centro da arte':'Centro Y';
+      const sleeve=side.endsWith('Sleeve');
+      $('ylabel').textContent=panel?(sleeve?'Topo da manga ao centro':'Ombro ao centro da arte'):'Centro Y';
       for(const unit of document.querySelectorAll('.pos-unit')) unit.textContent=panel?'cm':'%';
       $('nudge-label').textContent=panel?'Ajuste de 0,5 cm':'Ajuste fino';
-      const sideNote=side==='front'?'Na frente, o lado direito da tela é o peito esquerdo de quem veste.':'Nas costas, o lado direito da tela é a direita de quem veste.';
-      $('measure-note').textContent=panel?'X positivo vai para a direita da vista. '+sideNote+' A altura e a largura mantêm a proporção.':'A altura e a largura mantêm a proporção.';
+      const sideNote=sleeve?'Considere a manga de quem veste, vista por fora.':side==='front'?'Na frente, a direita da vista é a esquerda de quem veste.':'Nas costas, a direita da vista é a direita de quem veste.';
+      $('measure-note').textContent=panel?'X positivo vai para a direita do painel. '+sideNote:'A altura e a largura mantêm a proporção.';
       const edges=$('edge-distances');display(edges,!!panel);
       if(panel) {
         const outside=box.x < -1e-7 || box.y < -1e-7 || box.x+box.w>1.0000001 || box.y+box.h>1.0000001;
         const top=(box.y*height).toLocaleString('pt-BR',{maximumFractionDigits:2});
         const bottom=((1-box.y-box.h)*height).toLocaleString('pt-BR',{maximumFractionDigits:2});
         edges.textContent=outside?'A seleção ultrapassa os limites deste painel.':
-          'Topo da arte a '+top+' cm do ombro · Base a '+bottom+' cm da barra';
+          'Topo da arte a '+top+(sleeve?' cm do topo da manga · Base a ':' cm do ombro · Base a ')+bottom+(sleeve?' cm do punho':' cm da barra');
         edges.classList.toggle('outside',outside);
       }
       for (const button of $('scope').children) button.setAttribute('aria-pressed', String(button.dataset.scope === scope));
       const subject = items.length < selected.size ? (items.length > 1 ? 'das camadas livres' : 'da camada livre') :
         (items.length > 1 ? 'do conjunto' : 'da arte');
-      $('context').textContent = scope === 'base' ? 'Centro e medidas '+subject+' · '+faces[side]+'.' :
+      $('context').textContent = physical() ? 'Medidas '+subject+' · '+faces[side]+'. Válidas em todas as vistas e na ficha DTF.' :
+        scope === 'base' ? 'Centro e medidas '+subject+' · '+faces[side]+'.' :
         $('model').selectedOptions[0].text + ' · ' + $('garment').selectedOptions[0].text + ' · ' + faces[side] + '.';
       display($('base-details'), scope === 'override');
       if (scope === 'override') {
@@ -400,7 +410,8 @@
   async function loadView(keepScope = false) {
     const ticket = ++viewToken;
     syncMode(); refreshReference();
-    if (!keepScope) scope = mode==='photo' && baseLayers().some(layer => overrideFor(layer.id)) ? 'override' : 'base';
+    if (physical()) scope = 'base';
+    else if (!keepScope) scope = mode==='photo' && baseLayers().some(layer => overrideFor(layer.id)) ? 'override' : 'base';
     drag = null; scene = null;
     $('stage').setAttribute('aria-busy', 'true');
     $('load').textContent = 'Carregando modelo…'; display($('load'), true);
@@ -615,55 +626,84 @@
     finally { setBusy(false); }
   }
 
-  async function importFiles(files, entry = null) {
+  function activateProject(next, sourceRevision = null) {
+    clearTimeout(draftTimer); draftTimer = null;
+    if (paintFrame) cancelAnimationFrame(paintFrame);
+    paintFrame = 0; ++viewToken; scene = null;
+    camera?.reset(); camera?.setHand(false);
+    orbit?.destroy(); orbit = null;
+    pkg = next; libraryRevision = sourceRevision; resetHistory();
+    side = Object.keys(faces).find(face => pkg.sides[face]?.length) || 'front';
+    model = 'male'; garment = physical()?.garment || 'short';
+    mode = physical() ? 'flat' : 'photo'; scope = 'base'; previewFabric = '';
+    selected = new Set(baseLayers().length ? canvasUnit(baseLayers().at(-1).id) : []);
+    $('package-name').value = pkg.name; $('model').value = model; $('garment').value = garment;
+    $('preview-fabric').value = ''; $('preview-fabric-picker').dataset.fabric = '';
+  }
+
+  function artworkName(file) {
+    return file.name.replace(/\.[^.]+$/, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0,120) || 'Nova estampa';
+  }
+
+  async function importFiles(files, {entry = null, replace = false} = {}) {
     if (busy || !files.length) return;
-    const target = side, accepted = [], errors = [], before = snapshot();
-    const panel=panelSize(), aspect = panel ? panel.widthCm/panel.lengthCm : scene?.geometry.aspect || 1;
+    const target = replace ? 'front' : side, accepted = [], errors = [];
+    const before = replace ? null : snapshot();
+    let next = replace ? api.create(artworkName(files[0])) : copyPackage(pkg);
+    const panel = api.referenceFor(next) && api.panelFor(next,target);
+    const aspect = panel ? panel.widthCm/panel.lengthCm : scene?.geometry.aspect || 1;
     setBusy(true); feedback('Lendo arquivos…');
     try {
       for (const file of files) {
         try {
           if (isDrawing(file)) {
             feedback('Abrindo ' + file.name + '…');
-            const pages = await window.SBCorelImport.choose(file, {side:target,entry});
+            const pages = await window.SBCorelImport.choose(file, {side:target,entry,replace,allowSleeves:!!api.referenceFor(next)});
             if (!pages.length) continue;
-            const next = snapshot().pkg, inserted = [];
+            const inserted = [];
+            // A failed page must not insert part of its Corel file.
+            const staged = copyPackage(next);
             for (const page of pages) {
-              const panel = physical() && api.panelFor(next,page.side);
+              const panel = api.referenceFor(staged) && api.panelFor(staged,page.side);
               const elements = window.SBCorelImport.place(page, panel ? panel.widthCm/panel.lengthCm : aspect, panel);
               const importedGroups = new Map();
               for (const {image, position, sourceGroup} of elements) {
-                const id = api.addImage(next, image, page.side, position);
+                const id = api.addImage(staged, image, page.side, position);
                 if (sourceGroup) {
                   if (!importedGroups.has(sourceGroup.key)) importedGroups.set(sourceGroup.key,{name:sourceGroup.name,ids:[]});
                   importedGroups.get(sourceGroup.key).ids.push(id);
                 }
                 inserted.push({id,side:page.side});
               }
-              for (const group of importedGroups.values()) if (group.ids.length > 1) api.groupLayers(next,page.side,group.ids,group.name);
+              for (const group of importedGroups.values()) if (group.ids.length > 1) api.groupLayers(staged,page.side,group.ids,group.name);
             }
-            if (pkg.name === 'Nova estampa' && !pkg.images.length) {
-              const name = file.name.replace(/\.(?:cdr|svg)$/i, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 120);
-              if (name) { next.name = name; $('package-name').value = name; }
-            }
-            pkg = next;
+            if (next.name === 'Nova estampa' && !next.images.length) staged.name = artworkName(file);
+            next = staged;
             accepted.push(...inserted);
             continue;
           }
           const image = await api.importImage(file);
           const width = Math.max(.001, Math.min(.34,.40*image.width/image.height/aspect));
-          accepted.push({id:api.addImage(pkg, image, target, {x:.5,y:.36+(accepted.length%4)*.055,w:width}),side:target});
+          if (!next.images.length && next.name === 'Nova estampa') next.name = artworkName(file);
+          accepted.push({id:api.addImage(next, image, target, {x:.5,y:.36+(accepted.length%4)*.055,w:width}),side:target});
         } catch (error) { errors.push(file.name + ' — ' + error.message); }
       }
       if (accepted.length) {
-        const first = accepted.find(p=>p.side===side) || accepted[0], changedSide = side !== first.side;
+        if (replace) {
+          if (!await confirmReplace()) {feedback(''); return;}
+          activateProject(next);
+        } else pkg = next;
+        $('package-name').value = pkg.name;
+        const first = accepted.find(p=>p.side===target) || accepted[0], changedSide = side !== first.side;
         side = first.side; isolated = null; selected = new Set(canvasUnit(first.id)); scope = 'base';
         markChanged(before);
-        if (changedSide) await loadView(true); else {refreshPanel(); queuePaint();}
+        if (changedSide || replace) await loadView(true); else {refreshPanel(); queuePaint();}
+        if (replace) await saveDraft();
       }
       const note = accepted.length === 1 ? '1 camada adicionada' : accepted.length + ' camadas adicionadas';
       const locations = [...new Set(accepted.map(p=>faces[p.side]))].join(' e ');
-      feedback([accepted.length ? note + ' · ' + locations + '.' : '', ...errors].filter(Boolean).join(' '), !!errors.length);
+      const summary = accepted.length ? (replace ? pkg.name + ' aberto. ' : '') + note + ' · ' + locations + '.' : '';
+      feedback([summary, ...errors].filter(Boolean).join(' '), !!errors.length);
     } finally { setBusy(false); }
   }
 
@@ -673,7 +713,7 @@
     const allSvg = entries.length > 0 && entries.every(entry => /\.svg$/i.test(entry.name));
     $('uniformes-count').textContent = entries.length + (allSvg ? ' estampas em SVG' : ' arquivos do CorelDRAW');
     const dialog = $('uniformes-dialog');
-    $('uniformes-open').onclick = () => dialog.showModal();
+    $('uniformes-open').onclick = () => { $('catalog-add').checked = false; dialog.showModal(); };
     function thumbnail(src) {
       const image = new Image();
       image.alt = ''; image.src = src;
@@ -705,7 +745,7 @@
         dialog.close();
         const bytes = Uint8Array.from(atob(entry.data), c => c.charCodeAt(0));
         const type = /\.svg$/i.test(entry.name) ? 'image/svg+xml' : 'application/vnd.corel-draw';
-        importFiles([new File([bytes], entry.name, {type})],entry);
+        importFiles([new File([bytes], entry.name, {type})],{entry, replace:!$('catalog-add').checked});
       };
       $('uniformes-grid').append(button);
     }
@@ -722,19 +762,15 @@
 
   async function openFile(file) {
     if (!file || busy) return;
-    if (isDrawing(file)) return importFiles([file]);
+    if (!/\.(?:sbestampa|json)$/i.test(file.name) && file.type !== 'application/json') {
+      return importFiles([file],{replace:true});
+    }
     setBusy(true); feedback('Lendo pacote…');
     try {
       const next = await api.read(file);
       if (!await confirmReplace()) { feedback(''); return; }
-      pkg = next; libraryRevision = null; resetHistory();
-      side = Object.keys(faces).find(face=>pkg.sides[face]?.length)||'front';
-      mode=physical()?'flat':'photo';
-      if(physical()) {garment=pkg.reference.garment;$('garment').value=garment;}
-      scope = 'base'; selected = new Set();
-      if (baseLayers().length) selected = new Set(canvasUnit(baseLayers().at(-1).id));
-      $('package-name').value = pkg.name;
-      feedback(`${file.name} aberto.`); await loadView(); await saveDraft();
+      activateProject(next);
+      feedback(`${file.name} aberto.`); await loadView(true); await saveDraft();
     } catch (error) { feedback(error.message, true); }
     finally { setBusy(false); }
   }
@@ -927,7 +963,13 @@
         e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('stage').classList.add('drag-over');
       };
       zone.ondragleave = e => { if (!zone.contains(e.relatedTarget)) $('stage').classList.remove('drag-over'); };
-      zone.ondrop = e => { e.preventDefault(); $('stage').classList.remove('drag-over'); importFiles([...e.dataTransfer.files]); };
+      zone.ondrop = e => {
+        e.preventDefault(); $('stage').classList.remove('drag-over');
+        const files = [...e.dataTransfer.files];
+        if(files.some(file=>/\.(?:sbestampa|json)$/i.test(file.name))) {
+          if(files.length === 1) openFile(files[0]); else feedback('Abra um projeto .sbestampa por vez.',true);
+        } else importFiles(files,{replace:zone === $('stage')});
+      };
     }
     $('model').onchange = e => { model = e.target.value; scheduleDraft();loadView(); };
     $('garment').onchange = e => {
@@ -942,10 +984,10 @@
       garment=next;loadView();scheduleDraft();
     };
     for (const b of $('side').children) b.onclick = () => {
-      if (side === b.dataset.side) return;
+      if (busy || side === b.dataset.side || !pkg.sides[b.dataset.side]) return;
       side = b.dataset.side; selected = new Set(); isolated = null; loadView();scheduleDraft();
     };
-    for (const b of $('scope').children) b.onclick = () => { scope = b.dataset.scope; refreshPanel(); queuePaint(); };
+    for (const b of $('scope').children) b.onclick = () => { if (physical()) return; scope = b.dataset.scope; refreshPanel(); queuePaint(); };
     for (const k of ['x','y','w','h']) {
       const field = $(k);
       let batch = {};
@@ -1015,14 +1057,10 @@
         if(!await confirmReplace()) {feedback('Rascunho mantido no Mockup SB.');return false;}
         // Editing a built-in uniform creates a personal project in the shared library.
         if (id.startsWith('uniforme-')) next.id=api.create().id;
-        pkg=next; resetHistory(); scope='base'; selected.clear();
-        mode=physical()?'flat':'photo';
-        garment=pkg.reference?.garment || 'short';
-        side=Object.keys(faces).find(face=>pkg.sides[face]?.length) || 'front';
-        libraryRevision=record.revision;
+        activateProject(next,record.revision);
       }
       const face=query.get('lado'), pose=query.get('modelo'), cut=query.get('peca');
-      if(Object.hasOwn(faces,face) && side!==face) {side=face;selected.clear();}
+      if(pkg.sides[face] && Object.hasOwn(faces,face) && side!==face) {side=face;selected.clear();}
       if(window.SB_MODELS.some(item=>item.id===pose)) model=pose;
       if(!physical() && ['short','long','jacket'].includes(cut)) garment=cut;
       $('package-name').value=pkg.name; $('garment').value=garment; $('model').value=model;
@@ -1048,10 +1086,10 @@
         if(typeof draft.name==='string') pkg.name=draft.name;
         model=window.SB_MODELS.some(item=>item.id===draft.model)?draft.model:'male';
         garment=pkg.reference?.garment||draft.garment||'short';
-        side=draft.side==='back'?'back':'front';
+        side=Object.hasOwn(faces,draft.side) && pkg.sides[draft.side] ? draft.side : 'front';
         mode=physical() && ['flat','photo','orbit'].includes(draft.mode)?draft.mode:physical()?'flat':'photo';
         selected=new Set((draft.selected||[]).filter(id=>baseLayers().some(layer=>layer.id===id)));
-        previewFabric=['black','white','blue','red'].includes(draft.previewFabric) ? draft.previewFabric : '';
+        previewFabric=Array.from($('preview-fabric').options).some(opt=>opt.value===draft.previewFabric) ? draft.previewFabric : '';
         libraryRevision=draft.libraryRevision || null;
         dirty=Boolean(draft.dirty);stateId=++revision;savedStateId=dirty?-1:stateId;
         $('package-name').value=pkg.name;$('garment').value=garment;$('model').value=model;

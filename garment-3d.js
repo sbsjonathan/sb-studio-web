@@ -4,20 +4,30 @@
   'use strict';
   const assetRoot = new URL('assets/garment-3d/', document.currentScript.src);
   const faces = ['front', 'back', 'leftSleeve', 'rightSleeve'];
-  const labels = {front:'Frente', back:'Costas'};
+  const labels = {front:'Frente', back:'Costas', leftSleeve:'Manga esquerda', rightSleeve:'Manga direita'};
   const angles = {front:0, back:Math.PI, leftSleeve:Math.PI / 2, rightSleeve:-Math.PI / 2};
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-  const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49]};
+  const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49],yellow:[247,235,156]};
+  // Native UV offsets sampled on the meshes at 10, 20, 30 and 37.5% of
+  // panel width from the centreline. Each row follows the two armholes at
+  // chest height (V=.31) or the two side seams on the lower body (V=.82).
+  // Stations progress outwards even where a physical fold doubles back.
   const models = {
     short: {source:'binarycloth-tee.js',factory:'makeSBBinaryClothTee',registered:true,openPanels:true,chestSpan:[.695,.701],
+      chest:[[.068,.137,.208,.262],[.071,.143,.217,.276]],
+      lower:[[.070,.148,.227,.280],[.071,.142,.226,.294]],
       detail:'binarycloth-tee-color.webp',relief:'binarycloth-tee-normal.webp',material:'binarycloth-tee-material.webp',normalY:1,
       // Mean surface normals across a 6 cm transfer on each outer sleeve.
       sleeveViews:{leftSleeve:[88,17],rightSleeve:[-84,17]},
       credit:{author:'Men Regular Apparel Fit Sporty T-Shirt by BINARYCLOTH',source:'https://sketchfab.com/3d-models/men-regular-apparel-fit-sporty-t-shirt-4d055bb8c1e04549a4b2dac7b27ebb2c'}},
     long: {source:'studio-long.js',detail:'studio-long-light.webp',relief:'studio-long-normal.webp',chestSpan:[.771,.756],
+      chest:[[.077,.154,.227,.279],[.076,.151,.219,.231]],
+      lower:[[.066,.132,.198,.234],[.064,.129,.193,.240]],
       factory:'makeSBStudioLong',registered:true,openPanels:true,normalY:1,
       credit:{author:'Dickies Long Sleeve Shirt by Kodie Russell',source:'https://sketchfab.com/3d-models/dickies-long-sleeve-shirt-f6f27327fbaf423081ae9da8e5dc109e'}},
     jacket: {source:'hoodie.js', factory:'makeSBHoodieMesh',chestSpan:[.874,.788],
+      chest:[[.087,.175,.251,.290],[.079,.158,.233,.265]],
+      lower:[[.085,.170,.245,.273],[.082,.163,.240,.309]],
       credit:{author:'Hoodie by Virtual Pandora',source:'https://sketchfab.com/3d-models/hoodie-97611a53e3b846f69e0655b210f72b2f'}}
   };
   const geometries = new Map();
@@ -258,11 +268,32 @@
     uniform vec2 uBlur;
     uniform sampler2D uArt,uWeave,uKnit,uRelief,uShadow,uOrm;
     float ridge(float distance) { return exp(-distance*distance); }
+    uniform vec4 uChestFront,uChestBack,uLowerFront,uLowerBack;
+    uniform vec2 uChestSpan;
+    vec2 registeredPoint() {
+      // Decode the native fabric chart at this fragment. Both the grid and
+      // every artwork pixel use exactly this sampling point, regardless of
+      // the size of the artwork or which objects the editor groups together.
+      if(vPanel.z>1.5) return vPanel.xy;
+      bool back=vPanel.z>.5;
+      float v=vPanel.y, d=abs(vPanel.x-.5);
+      float chest=smoothstep(.03,.17,v)*(1.-smoothstep(.46,.72,v));
+      vec4 stations=mix(back?uChestBack:uChestFront,back?uLowerBack:uLowerFront,smoothstep(.31,.82,v));
+      float across=.10*clamp(d/stations.x,0.,1.)
+        +.10*clamp((d-stations.x)/(stations.y-stations.x),0.,1.)
+        +.10*clamp((d-stations.y)/(stations.z-stations.y),0.,1.)
+        +.075*clamp((d-stations.z)/(stations.w-stations.z),0.,1.)
+        +.125*clamp((d-stations.w)/(.5-stations.w),0.,1.);
+      // Taper to the cut neckline rather than stretching its small panel.
+      float u=.5+sign(vPanel.x-.5)*mix(d,across,smoothstep(.03,.17,v));
+      float span=back?uChestSpan.y:uChestSpan.x;
+      return vec2(u,v+(v-.31)*(1./span-1.)*chest);
+    }
     vec4 transfer(bool inside) {
       if(inside || vPanel.z<0. || any(lessThan(vPanel.xy,vec2(0.))) || any(greaterThan(vPanel.xy,vec2(1.)))) return vec4(0.);
       float region=floor(vPanel.z+.5);
       vec2 offset=vec2(mod(region,2.),floor(region/2.));
-      return texture2D(uArt,(offset+clamp(vPanel.xy,uBorder,1.-uBorder))*.5);
+      return texture2D(uArt,(offset+clamp(registeredPoint(),uBorder,1.-uBorder))*.5);
     }
     // Direct glTF metallic-roughness lighting. A wide key, fill and
     // hemisphere illuminate the original normals and baked occlusion.
@@ -418,7 +449,7 @@
     }
     attr('aPos',3,0);attr('aNormal',3,3);attr('aAmbient',1,6);attr('aUV',2,7);attr('aPanel',3,9);attr('aTangent',4,12);
     const uniforms={};
-    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Orm','Pass','Blur','MapContrast','OpenPanels','NormalY','MaterialMap'])
+    for(const name of ['Right','Up','Eye','Scale','Pan','Sway','BodyWidth','Color','Poly','Border','Art','Weave','Knit','Relief','Shadow','Orm','Pass','Blur','MapContrast','OpenPanels','NormalY','MaterialMap','ChestSpan','ChestFront','ChestBack','LowerFront','LowerBack'])
       uniforms[name]=gl.getUniformLocation(program,'u'+name);
     const textures=['Art','Weave','Knit','Relief','Shadow','Orm'].map((key,unit)=>{
       gl.uniform1i(uniforms[key],unit); return gl.createTexture();
@@ -439,6 +470,11 @@
     ctx.fillStyle='#8080ff';ctx.fillRect(0,0,1,1);upload(3,empty);
     gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
     const atlasSize=Math.min(2048,2**Math.floor(Math.log2(gl.getParameter(gl.MAX_TEXTURE_SIZE))));
+    gl.uniform2fv(uniforms.ChestSpan,model.chestSpan);
+    gl.uniform4fv(uniforms.ChestFront,model.chest[0]);
+    gl.uniform4fv(uniforms.ChestBack,model.chest[1]);
+    gl.uniform4fv(uniforms.LowerFront,model.lower[0]);
+    gl.uniform4fv(uniforms.LowerBack,model.lower[1]);
     gl.uniform1f(uniforms.Border,1/atlasSize);
     gl.uniform1f(uniforms.MapContrast,model.detailContrast??.62);
     gl.uniform1f(uniforms.OpenPanels,model.openPanels?1:0);
@@ -515,55 +551,22 @@
     };
   }
 
-  // Flat chest landmarks are measured between the armholes, while the native
-  // UV ruler also includes the fabric turning around the ribcage. chestSpan
-  // is the projected seam-to-seam width at V=.30 divided by the X tangent
-  // of the native print chart between U=.40 and .60, measured on each mesh.
-  function chestU(type, side, x, y) {
-    const offset=x-.5, distance=Math.abs(offset);
-    const chest=smooth(.07,.19,y)*(1-smooth(.50,.74,y));
-    const lateral=smooth(.065,.175,distance)*(1-smooth(.35,.50,distance));
-    return x-offset*(1-models[type].chestSpan[side])*chest*lateral;
-  }
-  function registerChest(type, face, layers, groups) {
-    const members=new Map(layers.map(layer=>[layer.id,layer]));
-    const grouped=new Set();
-    function position(parts) {
-      if (!parts.length) return;
-      const left=Math.min(...parts.map(p=>p.x-p.w/2)),right=Math.max(...parts.map(p=>p.x+p.w/2));
-      const halfHeight=p=>(p.h || p.w*p.panelAspect/p.aspect || 0)/2;
-      const top=Math.min(...parts.map(p=>p.y-halfHeight(p))),bottom=Math.max(...parts.map(p=>p.y+halfHeight(p)));
-      const x=(left+right)/2, y=(top+bottom)/2, u=chestU(type,face,x,y);
-      // BinaryCloth uses the patternmaker's developed UVs. Measure the local
-      // fabric on that mesh for compact transfers on the pectoral panels.
-      const chart=type==='short' && Math.abs(u-x)>.003 && right-left<.36 && bottom>top && bottom-top<.32
-        ? {u,v:y,w:right-left,h:bottom-top} : null;
-      for (const part of parts) { part.x+=u-x; part.chart=chart; }
-    }
-    for (const group of groups || []) {
-      const parts=group.layerIds.map(id=>members.get(id)).filter(Boolean);
-      position(parts);
-      for (const part of parts) grouped.add(part);
-    }
-    // Translate a decal in its original chart, preserving the print dimensions
-    // and the offsets among its grouped components as the camera orbits.
-    for (const layer of layers) if (!grouped.has(layer)) position([layer]);
-  }
   function sceneFrom(options) {
     const pkg=options.pkg;
     const ref=options.reference || (pkg && window.SBPackage?.referenceFor?.(pkg)) || {};
     const width=Number(ref.widthCm)||52, length=Number(ref.lengthCm)||72;
-    const sleeveWidth=Number(ref.sleeveWidthCm)||18, sleeveLength=Number(ref.sleeveLengthCm)||(options.garment==='long'||options.garment==='jacket'?60:20);
+    const cut=options.garment || 'short';
+    const sleeve=ref.sleeveWidthCm ? window.SBPackage.panelDimensions(ref,'leftSleeve',cut) :
+      {widthCm:18,lengthCm:cut==='short'?20:60};
+    const sleeveWidth=sleeve.widthCm, sleeveLength=sleeve.lengthCm;
     const layers = faces.map((face,i)=>{
       const byFace=options.layers || options.layersBySide;
       let items=byFace?.[face];
       if (!items && pkg?.sides?.[face]) items=SBPackage.getLayers(pkg,options.model||'reference',face,options.garment||'short');
-      const panel=(items||[]).filter(layer=>layer.src).map(layer=>({
-        id:layer.id, src:layer.src, x:layer.x??.5, y:layer.y??.4, w:layer.w??.32, h:layer.h,
+      return (items||[]).filter(layer=>layer.src).map(layer=>({
+        src:layer.src, x:layer.x??.5, y:layer.y??.4, w:layer.w??.32,
         aspect:layer.aspect, panelAspect:layer.panelAspect || (i<2?width/length:sleeveWidth/sleeveLength)
       }));
-      if (i<2) registerChest(options.garment || 'short',i,panel,pkg?.groups?.[face]);
-      return panel;
     });
     const color=options.color || options.fabric || 'white', poly=options.material==='polyester' && (!options.garment || options.garment==='short');
     const hex = typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color);
@@ -583,54 +586,11 @@
     return a.layers.every((list,face)=>list.length===b.layers[face].length && list.every((layer,index)=>{
       const other=b.layers[face][index];
       return layer.src===other.src && layer.x===other.x && layer.y===other.y && layer.w===other.w &&
-          layer.h===other.h && layer.aspect===other.aspect && layer.panelAspect===other.panelAspect &&
-          layer.chart?.u===other.chart?.u && layer.chart?.v===other.chart?.v &&
-          layer.chart?.w===other.chart?.w && layer.chart?.h===other.chart?.h;
+          layer.aspect===other.aspect && layer.panelAspect===other.panelAspect;
     }));
   }
-  const bodyTriangles=new WeakMap();
-  function surfaceRuler(vertices,side,frame) {
-    // Index the native triangles once. Orbiting never recalculates a transfer.
-    const cells=12;
-    const cell=n=>clamp(Math.floor(n*cells),0,cells-1);
-    let index=bodyTriangles.get(vertices);
-    if (!index) {
-      index=Array.from({length:2*cells*cells},()=>[]);
-      for (let a=0; a<vertices.length; a+=3*vertexStride) {
-        const region=vertices[a+11];
-        if (region!==0 && region!==1) continue;
-        const b=a+vertexStride,c=b+vertexStride;
-        const x=[vertices[a+9],vertices[b+9],vertices[c+9]], y=[vertices[a+10],vertices[b+10],vertices[c+10]];
-        const lastX=cell(Math.max(...x)), lastY=cell(Math.max(...y));
-        for (let j=cell(Math.min(...y));j<=lastY;j++)
-          for (let i=cell(Math.min(...x));i<=lastX;i++) index[(region*cells+j)*cells+i].push(a);
-      }
-      bodyTriangles.set(vertices,index);
-    }
-    function point(u,v) {
-      for (const a of index[(side*cells+cell(v))*cells+cell(u)]) {
-        const b=a+vertexStride,c=b+vertexStride, x=vertices[a+9],y=vertices[a+10];
-        const bx=vertices[b+9]-x,by=vertices[b+10]-y,cx=vertices[c+9]-x,cy=vertices[c+10]-y;
-        const det=bx*cy-cx*by;
-        if (!det) continue;
-        const s=((u-x)*cy-(v-y)*cx)/det,t=(bx*(v-y)-by*(u-x))/det;
-        if (s>=0 && t>=0 && s+t<=1) return [0,1,2].map(k=>(1-s-t)*vertices[a+k]+s*vertices[b+k]+t*vertices[c+k]);
-      }
-    }
-    function length(du,dv) {
-      let length=0, previous;
-      for (let i=0;i<=8;i++) {
-        const step=i/8-.5,next=point(frame.u+du*step,frame.v+dv*step);
-        if (!next) return 0;
-        if (previous) length+=Math.hypot(next[0]-previous[0],next[1]-previous[1],next[2]-previous[2]);
-        previous=next;
-      }
-      return length;
-    }
-    const across=length(frame.w,0), down=length(0,frame.h);
-    return across && down ? (52/72)*(frame.w/frame.h)*(down/across) : 1;
-  }
-  async function artAtlas(scene,size,cache,vertices) {
+
+  async function artAtlas(scene,size,cache) {
     const sourceFor=src=>window.PRINT_LOCAL_SOURCES?.[src] || window.PRINT_DATA?.[src] || src;
     const used=new Set(scene.layers.flat().map(layer=>layer.src));
     for (const src of cache.keys()) if (!used.has(src)) cache.delete(src);
@@ -645,17 +605,13 @@
     const ctx=atlas.getContext('2d'), tile=size/2;
     ctx.imageSmoothingQuality='high';
     scene.layers.forEach((list,index)=>{
-      const rulers=new Map();
       ctx.save(); ctx.translate((index%2)*tile,Math.floor(index/2)*tile);
       ctx.beginPath();ctx.rect(0,0,tile,tile);ctx.clip();
       for (const layer of list) {
         const image=images.get(layer.src);
         const aspect=layer.aspect || image.naturalWidth/image.naturalHeight;
-        const frame=layer.chart;
-        if (frame && !rulers.has(frame)) rulers.set(frame,surfaceRuler(vertices,index,frame));
-        const scale=frame?rulers.get(frame):1, x=frame?frame.u+(layer.x-frame.u)*scale:layer.x;
-        const w=tile*layer.w*scale, h=tile*(layer.h || layer.w*layer.panelAspect/aspect);
-        ctx.drawImage(image,x*tile-w/2,layer.y*tile-h/2,w,h);
+        const box=window.SBPackage.layerBounds({...layer,aspect},layer.panelAspect);
+        ctx.drawImage(image,box.x*tile,box.y*tile,box.w*tile,box.h*tile);
       }
       ctx.restore();
     });
@@ -672,10 +628,7 @@
         for(let cm=5; cm<width/2; cm+=5) {
           const offset=tile*cm/width;
           for(const x of [tile/2-offset,tile/2+offset]) {
-            if(face<2) {
-              ctx.moveTo(x,0);
-              for(let row=1;row<=32;row++) ctx.lineTo(tile*chestU(scene.garment,face,x/tile,row/32),tile*row/32);
-            } else {ctx.moveTo(x,0);ctx.lineTo(x,tile);}
+            ctx.moveTo(x,0);ctx.lineTo(x,tile);
           }
         }
         for(let cm=5; cm<length; cm+=5) {
@@ -706,7 +659,7 @@
     const canvas=pane.querySelector('canvas'), message=pane.querySelector('.sb-garment-message');
     const controls=pane.querySelector('.sb-garment-tools'), readout=pane.querySelector('output');
     const angleGroup=pane.querySelector('.sb-garment-angles');
-    const buttons=['front','back'].map(face=>{
+    const buttons=faces.map(face=>{
       const btn=document.createElement('button');btn.type='button';btn.dataset.face=face;
       btn.textContent=labels[face];btn.setAttribute('aria-pressed','false');angleGroup.appendChild(btn);return btn;
     });
@@ -853,7 +806,7 @@
         if(destroyed || version!==revision) return false;
         if(!gpu || type!==activeModel) initialize(type,geometry);
         if(!sameArt(uploadedScene,scene)) {
-          const next=scene, atlas=await artAtlas(next,gpu.atlasSize,cache,geometry);
+          const next=scene, atlas=await artAtlas(next,gpu.atlasSize,cache);
           if(destroyed || version!==revision) return false;
           gpu.upload(0,atlas);uploadedScene=next;
         }

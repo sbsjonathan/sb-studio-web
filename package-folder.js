@@ -143,7 +143,34 @@
     return 'sha256:' + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
   }
 
-  async function collect(record) {
+  async function siblingPaths(entries) {
+    const byName=new Map(), result=new Map();
+    const nameOf=file=>file.name.normalize('NFC').toLowerCase();
+    for(const entry of entries) {
+      const key=nameOf(entry.file);
+      if(!byName.has(key)) byName.set(key,[]);
+      byName.get(key).push(entry);
+    }
+    for(const matches of byName.values()) {
+      if(matches.length<2) continue;
+      const byId=new Map();
+      for(const entry of matches) {
+        if(entry.file.size>64*1024*1024) continue;
+        try {
+          const id=JSON.parse((await entry.file.text()).replace(/^\uFEFF/,'')).id;
+          if(typeof id!=='string') continue;
+          if(!byId.has(id)) byId.set(id,[]);
+          byId.get(id).push(entry);
+        } catch { /* The normal file reader will report invalid packages. */ }
+      }
+      for(const copies of byId.values()) {
+        if(copies.length>1) for(const {file,path} of copies) if(path.includes('/')) result.set(file,path);
+      }
+    }
+    return result;
+  }
+
+  async function collect(record, includeUnchanged) {
     if (await permission(record.handle) !== 'granted') {
       throw new DOMException('O navegador precisa de permissão para reler a pasta.', 'NotAllowedError');
     }
@@ -156,7 +183,7 @@
         for (const [path, signature] of pendingStamps) known.set(path, signature);
       } catch { /* The same open session can still compare its in-memory stamps. */ }
     }
-    const changed = [];
+    const entries = [];
     async function walk(dir, prefix, parents) {
       try {
         for await (const [name, child] of dir.entries()) {
@@ -168,7 +195,7 @@
           } else if (child.kind === 'file' && matchesPackage(name)) {
             try {
               const file = await child.getFile(), signature = await stamp(file);
-              if (known.get(path) !== signature) changed.push({file, path, stamp:signature});
+              entries.push({file, path, stamp:signature});
             } catch (err) { if (err.name !== 'NotFoundError') throw err; }
           }
         }
@@ -176,18 +203,25 @@
     }
     await walk(record.handle, '', [record.handle]);
     if ((await current())?.id !== record.id) return [];
-    return changed.sort((a,b) => a.path.localeCompare(b.path,'pt-BR'));
+    const siblings=await siblingPaths(entries);
+    for(const entry of entries) {
+      entry.sibling=siblings.get(entry.file);
+      entry.stamp='file-v2:'+(entry.sibling || '')+':'+entry.stamp;
+    }
+    return entries.filter(e=>includeUnchanged || known.get(e.path)!==e.stamp)
+      .sort((a,b) => a.path.localeCompare(b.path,'pt-BR',{numeric:true}));
   }
 
-  async function changes(handle) {
+  async function changes(handle, includeUnchanged = false) {
     await selectionQueue;
     const record = await current();
     if (!record || !await same(handle, record.handle)) return [];
-    if (!scans.has(record.id)) {
-      const task = collect(record).finally(() => scans.delete(record.id));
-      scans.set(record.id, task);
+    const key=record.id+(includeUnchanged ? ':all' : ':changes');
+    if (!scans.has(key)) {
+      const task = collect(record,includeUnchanged).finally(() => scans.delete(key));
+      scans.set(key, task);
     }
-    return scans.get(record.id);
+    return scans.get(key);
   }
 
   async function ack(handle, path, signature) {
@@ -220,5 +254,5 @@
     return accepted && active?.id === record.id;
   }
 
-  window.SBPackageFolder = Object.freeze({choose, remember, restore, permission, changes, ack});
+  window.SBPackageFolder = Object.freeze({choose, remember, restore, permission, changes, ack, siblingPaths});
 })();

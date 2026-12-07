@@ -67,16 +67,16 @@
     <div class="shell save-notice" id="save-notice" role="status" aria-live="polite"></div>
   </header>
   <main class="shell">
-    <input id="package-file" class="visually-hidden" type="file" accept=".sbestampa,application/json,.cdr" tabindex="-1">
+    <input id="package-file" class="visually-hidden" type="file" accept=".sbestampa,.json,application/json,.cdr,.svg,image/svg+xml,image/png,image/jpeg,image/webp" tabindex="-1">
     <input id="image-files" class="visually-hidden" type="file" accept=".cdr,application/vnd.corel-draw,image/png,image/jpeg,image/webp,image/svg+xml,.svg" multiple tabindex="-1">
-    <div class="project-row"><label class="project-name">Nome do pacote<input id="package-name" type="text" maxlength="120" autocomplete="off" placeholder="Nome da estampa"></label><div class="file-actions"><button id="open" type="button"><svg><use href="#ico-open"/></svg>Abrir pacote</button><button id="save-folder" type="button" hidden>Salvar na pasta…</button></div></div>
+    <div class="project-row"><label class="project-name">Nome do projeto<input id="package-name" type="text" maxlength="120" autocomplete="off" placeholder="Nome da estampa"></label><div class="file-actions"><button id="open" type="button" title="Abrir um projeto salvo ou começar com uma arte"><svg><use href="#ico-open"/></svg>Abrir projeto</button><button id="save-folder" type="button" hidden>Salvar na pasta…</button></div></div>
     <div class="work">
       <section class="scene" aria-label="Edição e visualização da peça">
         <div class="scene-toolbar"><div class="display-selector"><span>Visualização</span><div class="segmented" id="display-mode" role="group" aria-label="Modo de visualização"><button type="button" data-display="flat" aria-pressed="true">2D</button><button type="button" data-display="orbit" aria-pressed="false">3D</button><button type="button" data-display="photo" aria-pressed="false">Foto</button></div></div><label>Peça<select id="garment"><option value="short">Manga curta</option><option value="long">Manga longa</option><option value="jacket">Casaco</option></select></label><label id="model-label" hidden>Modelo<select id="model"></select></label></div>
         <div class="preview-tools">
           <label class="preview-fabric-field">Cor da peça
             <span class="preview-fabric-picker" id="preview-fabric-picker"><select id="preview-fabric">
-              <option value="">Padrão da vista</option><option value="black">Preta</option><option value="white">Branca</option><option value="blue">Azul</option><option value="red">Vermelha</option>
+              <option value="">Padrão da vista</option><option value="black">Preta</option><option value="white">Branca</option><option value="blue">Azul</option><option value="red">Vermelha</option><option value="yellow">Amarelo claro</option>
             </select></span>
           </label>
           <div class="grid-tools"><button type="button" id="grid" class="zoom" aria-pressed="true"><svg aria-hidden="true"><use href="#ico-grid"/></svg><span>Grade · 5 cm</span></button>
@@ -89,7 +89,7 @@
             <div class="selected-box" id="selection" hidden><span id="move-handle" class="move-handle" aria-hidden="true" title="Mover seleção"><svg><use href="#ico-move"/></svg></span><span class="size-handle" id="handle" title="Redimensionar seleção" aria-hidden="true"></span></div>
           </div></div><span class="load" id="load" role="status">Carregando modelo…</span></div>
         <div id="orbit-stage" hidden></div>
-        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Área de aplicação"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button></div>
+        <div class="scene-footer"><div class="segmented" id="side" role="group" aria-label="Área de aplicação"><button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button><button type="button" data-side="leftSleeve" aria-pressed="false">Manga esquerda</button><button type="button" data-side="rightSleeve" aria-pressed="false">Manga direita</button></div>
           <div class="history-tools"><button type="button" id="undo" class="icon-button" aria-label="Desfazer" title="Desfazer" disabled><svg aria-hidden="true"><use href="#ico-undo"/></svg></button><button type="button" id="redo" class="icon-button" aria-label="Refazer" title="Refazer" disabled><svg aria-hidden="true"><use href="#ico-redo"/></svg></button></div></div>
         <p class="hint" id="view-note">Selecione uma arte na peça para posicioná-la.</p>
       </section>
@@ -99,6 +99,8 @@
           <form id="reference-form"><div class="coordinates metric-fields">
             <label>Largura entre axilas<span><input required id="ref-width" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
             <label>Ombro até a barra<span><input required id="ref-length" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
+            <label>Largura da manga aberta<span><input required id="ref-sleeve-width" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
+            <label>Ombro ao fim da manga<span><input required id="ref-sleeve-length" type="number" inputmode="decimal" step="any" min="1" max="200">cm</span></label>
           </div><button id="apply-reference" type="submit">Aplicar medidas da minha peça</button></form>
         </details>
         <section class="layers"><div class="section-heading"><h2><svg><use href="#ico-layers"/></svg>Camadas <span id="count">0</span></h2><button id="import" type="button" class="small"><svg><use href="#ico-add"/></svg>Adicionar arte</button></div>
@@ -132,16 +134,16 @@
     <div class="delivery"><button type="button" id="open-studio">Ver no SB STUDIO</button><button type="button" id="production-kit">Kit da estampadora</button></div>
     <p id="feedback" role="status" aria-live="polite"></p>
   </main>
-  <dialog id="replace"><h2>Substituir o pacote em edição?</h2><p>Há alterações que ainda não foram salvas.</p><form method="dialog"><button value="cancel">Continuar editando</button><button class="primary" id="replace-action" value="replace">Abrir outro pacote</button></form></dialog>
+  <dialog id="replace"><h2>Substituir o projeto em edição?</h2><p>Há alterações que ainda não foram salvas.</p><form method="dialog"><button value="cancel">Continuar editando</button><button class="primary" id="replace-action" value="replace">Abrir outro projeto</button></form></dialog>
   <dialog id="convert"><h2>Usar medidas da peça M?</h2><p>Este pacote foi criado em porcentagens. O Mockup SB usará a referência de 52 × 72 cm para calcular as medidas iniciais. Confira a posição de cada arte sobre a peça.</p><form method="dialog"><button value="cancel">Continuar na foto</button><button class="primary" value="convert">Usar a referência M</button></form></dialog>
-  <dialog id="uniformes-dialog" aria-labelledby="uniformes-title"><h2 id="uniformes-title">UNIFORMES / 01-10</h2><p>Escolha a arte para posicionar na peça.</p><div id="uniformes-grid"></div><form method="dialog"><button value="cancel">Fechar</button></form></dialog>
+  <dialog id="uniformes-dialog" aria-labelledby="uniformes-title"><h2 id="uniformes-title">UNIFORMES / 01-10</h2><p>Escolha uma arte para abrir um projeto.</p><label><input id="catalog-add" type="checkbox"> Adicionar ao projeto atual</label><div id="uniformes-grid"></div><form method="dialog"><button value="cancel">Fechar</button></form></dialog>
   <dialog id="corel-dialog" aria-labelledby="corel-title">
     <h2 id="corel-title">Importar do CorelDRAW</h2>
     <div id="corel-name"></div>
     <div id="corel-pages" hidden>
       <label>Importação<select id="corel-range"><option value="pair">Frente e costas · páginas 1 e 2</option><option value="one">Uma página</option></select></label>
       <label>Conferir página<select id="corel-page"></select></label>
-      <label id="corel-target-label" hidden>Aplicar em<select id="corel-target"><option value="front">Frente</option><option value="back">Costas</option></select></label>
+      <label id="corel-target-label" hidden>Aplicar em<select id="corel-target"><option value="front">Frente</option><option value="back">Costas</option><option value="leftSleeve">Manga esquerda</option><option value="rightSleeve">Manga direita</option></select></label>
     </div>
     <p id="corel-paper" hidden>Para manter o posicionamento do Corel, use páginas com as mesmas medidas da peça aberta.</p>
     <div class="corel-preview"><img id="corel-preview" alt="Arte da página selecionada" hidden></div>

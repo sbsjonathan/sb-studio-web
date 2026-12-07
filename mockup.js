@@ -12,7 +12,7 @@
     white: { name:'Branca', color:'#f2f1ee', rgb:[238,238,236], contrast:.66, sheen:0 },
     blue: { name:'Azul', color:'#364f9b', rgb:[37,77,151], contrast:1.06, sheen:12 },
     red: { name:'Vermelho', color:'#b43c41', rgb:[166,40,49], contrast:1.06, sheen:12 },
-    yellow: { name:'Amarelo', color:'#e8b920', rgb:[232,185,32], contrast:.85, sheen:4 },
+    yellow: { name:'Amarelo claro', color:'#f7eb9c', rgb:[247,235,156], contrast:.73, sheen:2 },
     brown: { name:'Marrom', color:'#704732', rgb:[112,71,50], contrast:1.03, sheen:9 },
     marsala: { name:'Marsala', color:'#763348', rgb:[118,51,72], contrast:1.04, sheen:9 },
     gray: { name:'Cinza', color:'#828486', rgb:[130,132,134], contrast:.88, sheen:6 },
@@ -406,7 +406,8 @@
     const stepX = panel ? 5/panel.widthCm : .1, stepY = panel ? 5/panel.lengthCm : .1;
     for (let y=0;y<h;y++) {
       for (let x=0;x<w;x++) {
-        const i=y*w+x, coverage=mask[(top+y)*shirt.width+left+x];
+        const i=y*w+x, pixel=(top+y)*shirt.width+left+x;
+        const coverage=sleeve && projection?.useSleeveMask ? Math.max(0,mask[pixel]-shirt.printMask[pixel]) : mask[pixel];
         if (!coverage) continue;
         const u=atlas ? atlas.us[i] : (x+.5)/w, v=atlas ? atlas.vs[i] : (y+.5)/h;
         if (!Number.isFinite(u)) continue;
@@ -612,10 +613,9 @@
     function mapFor(face = options.side || 'front', model = options.model, reference = physicalReference) {
       let settings = options, key = face + '/' + model;
       if (options.studioRegistration && reference) {
-        const sameSleeve = (reference.garment === 'short') === (options.garment === 'short');
-        const sleeveLength = sameSleeve ? reference.sleeveLengthCm : options.garment === 'short' ? 20 : 60;
+        const sleeve = window.SBPackage.panelDimensions(reference,'leftSleeve',options.garment);
         const bodyAspect = reference.widthCm / reference.lengthCm;
-        const sleeveAspect = reference.sleeveWidthCm / sleeveLength;
+        const sleeveAspect = sleeve.widthCm / sleeve.lengthCm;
         settings = {...options, bodyAspect, sleeveAspect};
         key += '/' + bodyAspect + '/' + sleeveAspect;
       }
@@ -707,6 +707,9 @@
     }
 
     function bounds(layer) {
+      if (physicalReference && layer.panelAspect && layer.aspect) {
+        return window.SBPackage.layerBounds(layer,layer.panelAspect);
+      }
       const minWidth = layer.imageId ? 0 : 1 / shirt.w;
       let width = Number.isFinite(layer.w) ? Math.max(minWidth, layer.w) : .25;
       let height = Number.isFinite(layer.h) ? Math.max(1 / shirt.h, layer.h) : width * (layer.panelAspect || geometry.aspect) / aspectOf(layer);
@@ -867,7 +870,7 @@
       ctx.drawImage(backgrounds.get(backgroundKey), 0, 0);
       if (options.editSurface && config.grid) {
         if (!gridOverlay) {
-          const panel=editSleeve && physicalReference ? {widthCm:physicalReference.sleeveWidthCm,lengthCm:physicalReference.sleeveLengthCm} : physicalReference;
+          const panel=editSleeve && physicalReference ? window.SBPackage.panelDimensions(physicalReference,options.editSurface,options.garment) : physicalReference;
           gridOverlay=photoGrid(shirt,editProjection,panel,editSleeve);
         }
         ctx.drawImage(gridOverlay,shirt.left,shirt.top);

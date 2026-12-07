@@ -21,7 +21,7 @@
     return Array.from(digest, byte => byte.toString(16).padStart(2,'0')).join('') === art.sha256 ? art : null;
   }
 
-  async function choose(file, {side = 'front', entry = null} = {}) {
+  async function choose(file, {side = 'front', entry = null, replace = false, allowSleeves = true} = {}) {
     const isSvg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
     if (isSvg && (!file.size || file.size > 24*1024*1024)) throw Error('Escolha um SVG de até 24 MB.');
     const [doc, known] = await Promise.all([isSvg ? file.text().then(svg => ({pages:[svg]})) : window.SBCorel.read(file), catalogMetadata(file)]);
@@ -48,13 +48,15 @@
     const list = el('corel-parts'), preview = el('corel-preview'), status = el('corel-status');
     const buttons = [...modeBar.querySelectorAll('button')], add = el('corel-add');
     const range = el('corel-range'), target = el('corel-target'), form = dialog.querySelector('form');
+    for (const option of target.options) if (option.value.endsWith('Sleeve')) option.hidden=option.disabled=!allowSleeves;
     const multi = doc.pages.length > 1, pages = new Map(), sessions = new Map();
     let art = null, mode = 'whole', token = 0, index = 0, chosen = new Set(), pendingObjects = null;
     let choices = new Map(), working = false, output = [];
     let previewToken = 0;
     const thumbnails = new WeakMap();
 
-    el('corel-title').textContent = isSvg ? 'Importar SVG' : 'Importar do CorelDRAW';
+    const action = replace ? 'Abrir' : 'Adicionar';
+    el('corel-title').textContent = action + (isSvg ? ' SVG' : ' arte do CorelDRAW');
     el('corel-name').textContent = file.name;
     el('corel-pages').hidden = !multi;
     el('corel-paper').hidden = !multi;
@@ -137,8 +139,8 @@
       const selected = selection(), n = selected.length;
       const pair = multi && range.value === 'pair';
       add.disabled = working || (mode === 'objects' && art && !art.objects.length) || (!n && !pair);
-      add.textContent = pair ? (pairedFront ? 'Adicionar as duas à frente' : 'Adicionar frente e costas') :
-        n > 1 ? 'Adicionar (' + n + ')' : 'Adicionar';
+      add.textContent = pair ? action + (pairedFront ? ' as duas na frente' : ' frente e costas') :
+        n > 1 ? action + ' (' + n + ')' : action;
       list.hidden = !art || mode === 'whole' || !available().length;
       buttons.forEach(b => {
         b.setAttribute('aria-pressed', String(b.dataset.mode === mode));

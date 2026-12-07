@@ -59,17 +59,17 @@
     return result;
   }
   function applications(pkg, side) {
-    const panel = window.SBPackage.panelFor(pkg,side), images = new Map(pkg.images.map(image=>[image.id,image]));
+    const images = new Map(pkg.images.map(image=>[image.id,image]));
     const membership = new Map();
     for (const group of pkg.groups?.[side] || []) for (const id of group.layerIds) membership.set(id,group);
     const signature = {id:Symbol(),name:'Assinatura inferior'};
     const entries = new Map();
     for (const [order,layer] of (pkg.sides[side] || []).entries()) {
-      const im = images.get(layer.imageId), w=layer.w*panel.widthCm, h=w*im.height/im.width;
-      const x=layer.x*panel.widthCm-w/2, y=layer.y*panel.lengthCm-h/2;
+      const im = images.get(layer.imageId);
+      const {widthCm:w,heightCm:h,leftCm:x,topCm:y}=window.SBPackage.measureLayer(pkg,{...layer,aspect:im.width/im.height},side);
       const group=membership.get(layer.id) ?? (layer.fixedHem ? signature : null), id=group?.id??layer.id;
       if(!entries.has(id)) entries.set(id,{name:group?.name??layer.name, parts:[]});
-      entries.get(id).parts.push({im,w,h,x,y,order,fixedHem:layer.fixedHem === true});
+      entries.get(id).parts.push({im,w,h,x,y,order,name:layer.name});
     }
     return [...entries.values()].map(item=>{
       const x=Math.min(...item.parts.map(p=>p.x)), y=Math.min(...item.parts.map(p=>p.y));
@@ -126,18 +126,21 @@
     return utf8.encode(new XMLSerializer().serializeToString(svg));
   }
   function diagram(side,panel,apps,cut) {
-    const w=panel.widthCm,h=panel.lengthCm,sleeve=side.endsWith('Sleeve');
-    const sleeveEdge=cut==='short'?'L1.24 .31 .99 .39':'L1.3 .88 1.11 .93';
-    const otherEdge=cut==='short'?'L.01 .39 -.24 .31':'L-.11 .93 -.30 .88';
-    const outline=sleeve ? 'M0 0 Q.5 -.15 1 0 L.95 1 L.05 1 Z' :
-      'M.32 0 Q.5 '+(side==='back'?'.09':'.22')+' .68 0 L.97 .07 '+sleeveEdge+' L1 .28 1 1 0 1 0 .28 '+otherEdge+' L.03 .07 Z';
-    const hood=!sleeve && cut==='jacket'?'<path transform="scale('+w+' '+h+')" d="M.31 .01 Q.32 -.13 .5 -.12 Q.68 -.13 .69 .01 Q.53 .17 .31 .01Z" fill="#889da9" stroke="#485b69" vector-effect="non-scaling-stroke"/>':'';
+    const w=panel.widthCm,h=panel.lengthCm,pattern=window.SBFlatPatterns.get(cut,side);
+    const sx=w/(pattern.right-pattern.left),sy=h/(pattern.hem-pattern.shoulder);
+    const transform='scale('+sx+' '+sy+') translate('+(-pattern.left)+' '+(-pattern.shoulder)+')';
+    const margin=2,extent=pattern.bounds;
+    const viewport=[(-extent.halfWidth-pattern.left)*sx-margin,(extent.top-pattern.shoulder)*sy-margin,
+      2*extent.halfWidth*sx+2*margin,(extent.bottom-extent.top)*sy+2*margin];
     const parts=apps.flatMap(app=>app.parts).sort((a,b)=>a.order-b.order).map(p=>'<image x="'+p.x+'" y="'+p.y+'" width="'+p.w+'" height="'+p.h+'" href="'+p.thumb+'"/>').join('');
-    return '<svg role="img" aria-label="'+faces[side]+' com aplicações" viewBox="'+[-w*.33,-h*.14,w*1.66,h*1.22].join(' ')+'"><path d="'+outline+'" transform="scale('+w+' '+h+')" fill="#9aabb6" stroke="#485b69" vector-effect="non-scaling-stroke"/>'+hood+'<path d="M'+w*.5+' 0v'+h+'" stroke="#d9e3e9" stroke-dasharray="1 1" stroke-width=".22"/>'+parts+'</svg>';
+    return '<svg role="img" aria-label="'+faces[side]+' com aplicações" viewBox="'+viewport.join(' ')+'">'+
+      '<defs><clipPath id="painel-'+side+'"><path d="'+pattern.printable+'" transform="'+transform+'"/></clipPath></defs>'+
+      '<path d="'+pattern.outline+'" transform="'+transform+'" fill="#abb8bc" stroke="#485b69" vector-effect="non-scaling-stroke"/>'+
+      '<g clip-path="url(#painel-'+side+')"><path d="M'+w*.5+' 0v'+h+'" stroke="#f5f7f6" stroke-dasharray="1 1" stroke-width=".22"/>'+parts+'</g></svg>';
   }
   function locationDescription(app,panel,digits) {
     const delta=app.x+app.w/2-panel.widthCm/2;
-    return Math.abs(delta)<.005 ? 'No eixo central' : cm(Math.abs(delta),digits)+(delta>0?' à direita':' à esquerda')+' do eixo, na vista';
+    return Number(Math.abs(delta).toFixed(digits))===0 ? 'No eixo central' : cm(Math.abs(delta),digits)+(delta>0?' à direita':' à esquerda')+' do eixo, na vista';
   }
   async function build(pkg) {
     if(pkg.version!==2) throw Error('Confirme as medidas da peça no editor 2D antes de exportar para a estampadora.');
@@ -165,9 +168,13 @@
         const outside=app.x<-.005||app.y<-.005||app.x+app.w>panel.widthCm+.005||app.y+app.h>panel.lengthCm+.005;
         const pngView=new DataView(png.buffer,png.byteOffset,png.byteLength);
         const resolution=Math.min(app.ppi,2.54*pngView.getUint32(16)/app.w,2.54*pngView.getUint32(20)/app.h);
-        const isHem = app.parts.every(p=>p.fixedHem), digits = isHem ? 3 : 2;
-        const center = isHem ? '<br>Centro a '+cm(app.y+app.h/2,digits)+' do ombro' : '';
-        rows.push('<tr><th scope="row">'+safe(app.name)+'<small>'+safe(stem)+'.png</small></th><td>'+number(app.w,digits)+' × '+cm(app.h,digits)+'</td><td>'+locationDescription(app,panel,digits)+center+'<br>Topo a '+cm(app.y,digits)+' da linha de referência'+(outside?'<small>Conferir limite da peça</small>':'')+'</td><td>'+Math.round(resolution)+' ppi'+(resolution<299.5?'<small>Conferir nitidez no tamanho final</small>':'')+'</td></tr>');
+        const sizes = box => number(box.w,3)+' × '+cm(box.h,3);
+        const position = box => locationDescription(box,panel,3)+'<br>Centro a '+cm(box.y+box.h/2,3)+' e topo a '+cm(box.y,3)+' da linha de referência';
+        rows.push('<tr><th scope="row">'+safe(app.name)+'<small>'+safe(stem)+'.png</small></th><td>'+sizes(app)+'</td><td>'+position(app)+(outside?'<small>Conferir limite da peça</small>':'')+'</td><td>'+Math.round(resolution)+' ppi'+(resolution<299.5?'<small>Conferir nitidez no tamanho final</small>':'')+'</td></tr>');
+        if(app.parts.length>1) app.parts.forEach((part,i)=>{
+          const file=part.im.svg?safe(stem)+'-elemento-'+(i+1)+'.svg':'No PNG do conjunto';
+          rows.push('<tr><td>↳ '+safe(part.name)+'<small>'+file+'</small></td><td>'+sizes(part)+'</td><td>'+position(part)+'</td><td>Parte do conjunto</td></tr>');
+        });
       }
       const sleeve=side.endsWith('Sleeve');
       sheets.push('<section><h2>'+faces[side]+'</h2><p>'+ (sleeve?'Manga de quem veste. Linha de referência no alto do painel externo da manga.':'Vista de quem olha a peça aberta. Linha de referência na altura do ponto mais alto do ombro.')+' Painel de '+number(panel.widthCm)+' × '+cm(panel.lengthCm)+'.</p>'+diagram(side,panel,apps,ref.garment)+'<table><thead><tr><th>Aplicação</th><th>Largura × altura</th><th>Posição</th><th>PNG</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></section>');
@@ -190,7 +197,7 @@
 </style></head><body>
 <h1>${safe(pkg.name)}</h1>
 <p>Ficha de aplicação DTF · ${cuts[ref.garment]||cuts.short} · M ${number(ref.widthCm)} × ${cm(ref.lengthCm)} · ${ref.measured?'Medidas informadas da peça.':'Medidas de referência. Conferir na peça pronta.'}</p>
-<p>Conserve o tamanho de cada aplicação do P ao GG. A distância horizontal vai do eixo central ao centro da arte. A vertical vai da linha de referência ao topo da arte. Confira as medidas em centímetros ao importar os arquivos. As vistas são ilustrativas.</p>
+<p>Conserve o tamanho de cada aplicação do P ao GG. Meça a peça estendida. A distância horizontal parte do eixo central do painel até o centro da arte. As distâncias verticais partem da linha de referência até o centro e o topo da arte. Confira as dimensões em centímetros ao importar os arquivos.</p>
 <button onclick="window.print()">Imprimir ou salvar em PDF</button>
 ${sheets.join('\n')}
 </body></html>`;

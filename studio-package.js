@@ -66,14 +66,14 @@
     return out;
   }
   const referenceFor = pkg => pkg.version === 2 ? pkg.reference : null;
-  function panelDimensions(ref, side) {
-    return bodySides.includes(sideName(side))
-      ? {widthCm:ref.widthCm, lengthCm:ref.lengthCm}
-      : {widthCm:ref.sleeveWidthCm, lengthCm:ref.sleeveLengthCm};
+  function panelDimensions(ref, side, garment = ref.garment) {
+    if (bodySides.includes(sideName(side))) return {widthCm:ref.widthCm, lengthCm:ref.lengthCm};
+    const sameLengthClass = (ref.garment === 'short') === (garment === 'short');
+    return {widthCm:ref.sleeveWidthCm, lengthCm:sameLengthClass ? ref.sleeveLengthCm : garment === 'short' ? 20 : 60};
   }
-  function panelFor(pkg, side) {
+  function panelFor(pkg, side, garment) {
     const ref = referenceFor(pkg);
-    return ref ? panelDimensions(ref, side) : null;
+    return ref ? panelDimensions(ref, side, garment) : null;
   }
   // Physical coordinates on the front panel, as viewed from the front.
   const hemSignature = Object.freeze({
@@ -155,14 +155,23 @@
       });
     }
   }
+  // Relative to the printable panel, seen flat. Every view projects this same
+  // rectangle. Only the camera or the garment surface can change its outline.
+  function layerBounds(layer, panelAspect) {
+    const h = layer.w * panelAspect / layer.aspect;
+    return {x:layer.x-layer.w/2, y:layer.y-h/2, w:layer.w, h};
+  }
   function measureLayer(pkg, layer, side = 'front') {
     const panel = panelFor(pkg, side);
     if (!panel) return null;
-    const widthCm = layer.w * panel.widthCm;
-    const image = pkg.images.find(im => im.id === layer.imageId);
+    const image = !layer.aspect && pkg.images.find(im => im.id === layer.imageId);
     const aspect = layer.aspect || (image && image.width / image.height);
     requireValue(Number.isFinite(aspect) && aspect > 0, 'Falta a proporção da arte.');
-    return {offsetXCm:(layer.x-.5)*panel.widthCm, centerYCm:layer.y*(layer.panelLengthCm || panel.lengthCm), widthCm, heightCm:widthCm/aspect};
+    const lengthCm = layer.panelLengthCm || panel.lengthCm;
+    const box = layerBounds({...layer,aspect}, panel.widthCm/lengthCm);
+    return {offsetXCm:(layer.x-.5)*panel.widthCm, centerYCm:layer.y*lengthCm,
+      widthCm:box.w*panel.widthCm, heightCm:box.h*lengthCm,
+      leftCm:box.x*panel.widthCm, topCm:box.y*lengthCm};
   }
   function setReference(pkg, values) {
     const prior = referenceFor(pkg);
@@ -187,9 +196,6 @@
         changes.push([target,patch]);
       }
       for (const side of sides) for (const layer of pkg.sides[side]) adapt(layer,side);
-      for (const [key,overrides] of Object.entries(pkg.overrides)) {
-        for (const patch of Object.values(overrides)) adapt(patch,key.split('/')[1]);
-      }
       for (const [target,patch] of changes) Object.assign(target,patch);
     } else {
       // Legacy projects retain their original photo-space coordinates until
@@ -201,23 +207,24 @@
     }
     pkg.reference = reference;
     pkg.version = 2;
+    pkg.overrides = {};
     restoreLegacySignatures(pkg);
     return reference;
   }
   function getLayers(pkg, model, side, garment = pkg.reference?.garment || 'short') {
-    const byView = pkg.overrides[viewKey(model, side, garment)];
+    const key = viewKey(model, side, garment);
+    const byView = pkg.version === 1 ? pkg.overrides[key] : null;
     const images = new Map(pkg.images.map(im => [im.id, im]));
     const panel = panelFor(pkg, side);
-    const otherSleeveLength = panel && !bodySides.includes(side) && (pkg.reference.garment === 'short') !== (garment === 'short');
-    const displayLength = otherSleeveLength ? (garment === 'short' ? 20 : 60) : panel?.lengthCm;
+    const displayLength = panelFor(pkg,side,garment)?.lengthCm;
     return (pkg.sides[side] || []).map(layer => {
       const im = images.get(layer.imageId);
       const placed = layer.fixedHem ? {...layer} : {...layer,...byView?.[layer.id]};
       // A print 10 cm below the shoulder stays at 10 cm when trying a
       // different cut. A forearm print can thus fall beyond a short cuff.
-      if (otherSleeveLength) placed.y *= panel.lengthCm/displayLength;
+      if (panel && panel.lengthCm !== displayLength) placed.y *= panel.lengthCm/displayLength;
       return {...placed, src:im.src, svg:im.svg, aspect:im.width / im.height,
-        ...(panel ? {surface:side,panelAspect:panel.widthCm/displayLength,panelLengthCm:displayLength} : {})};
+        ...(panel ? {surface:side,panelAspect:panel.widthCm/displayLength,panelWidthCm:panel.widthCm,panelLengthCm:displayLength} : {})};
     });
   }
   function checkPngHeader(bytes) {
@@ -272,7 +279,7 @@
     requireValue(layer && ['override', 'base'].includes(scope), 'Elemento ou tipo de ajuste inválido.');
     const patch = coords(values, true, scope === 'override');
     if (layer.fixedHem) return;
-    if (scope === 'base') { Object.assign(layer, patch); return; }
+    if (scope === 'base' || pkg.version === 2) { Object.assign(layer, coords(patch,true)); return; }
     const merged = {...pkg.overrides[key]?.[layerId], ...patch};
     for (const field of Object.keys(merged)) if (merged[field] === null) delete merged[field];
     if (!Object.keys(merged).length) { clearOverride(pkg, model, side, garment, layerId); return; }
@@ -595,7 +602,13 @@
     for (const [key, values] of Object.entries(raw.overrides)) {
       const parts = key.split('/');
       requireValue(parts.length === 3 && panels.includes(parts[1]) && viewKey(...parts) === key && object(values), 'Ajuste de pose inválido.');
-      for (const [layerId, value] of Object.entries(values)) setPlacement(pkg, ...parts, layerId, coords(value, true));
+      for (const [layerId, value] of Object.entries(values)) {
+        requireValue(pkg.sides[parts[1]].some(layer => layer.id === layerId), 'Camada ausente no ajuste de pose.');
+        const patch = coords(value, true);
+        // Legacy photos had a separate layout per camera. On a measured blank
+        // the saved flat face is the production master, including on re-export.
+        if (pkg.version === 1) setPlacement(pkg, ...parts, layerId, patch);
+      }
     }
     // Decode one image at a time to keep the iPhone's working memory bounded.
     for (const im of check) {
@@ -609,12 +622,37 @@
     await window.SBFraseLegacy?.restore(pkg);
     return pkg;
   }
-  async function read(file) {
+  function fileHash(text) {
+    // A portable filename hash also works on local HTTP without SubtleCrypto.
+    let hash = 14695981039346656037n;
+    for (const byte of new TextEncoder().encode(text)) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1099511628211n);
+    return hash.toString(16);
+  }
+  function fileIdentity(pkg, filename, siblingPath) {
+    const stem = filename?.replace(/(?:\.sbestampa(?:\.json)?|\.json)$/i, '').normalize('NFC').trim();
+    if (!stem) return {id:pkg.id, name:pkg.name};
+    const folded = stem.toLowerCase();
+    const expected = basename(pkg.name).slice(0, -'.sbestampa'.length).normalize('NFC').toLowerCase();
+    // Downloads and the directory saver may suffix the name of a genuine revision.
+    let key=pkg.id, name=pkg.name;
+    if (folded !== expected && folded.replace(/ \(\d+\)$/, '') !== expected) {
+      // Old copies could inherit both the name and ID from another design.
+      key='file-'+fileHash(pkg.id+'\n'+folded);
+      name=label(stem.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,240) || pkg.name);
+    }
+    if (siblingPath) {
+      const suffix='-dir-'+fileHash(siblingPath.normalize('NFC'));
+      if (!key.endsWith(suffix)) key='file-'+fileHash(key)+suffix;
+    }
+    return {id:key,name};
+  }
+  async function read(file, siblingPath) {
     requireValue(file instanceof Blob && file.size > 0 && file.size <= filesMax, 'Escolha um arquivo .sbestampa de até 64 MB.');
     let parsed;
     try { parsed = JSON.parse((await file.text()).replace(/^\uFEFF/, '')); }
     catch { throw new Error('O arquivo .sbestampa não contém JSON válido.'); }
-    return normalize(parsed);
+    const pkg = await normalize(parsed);
+    return Object.assign(pkg, fileIdentity(pkg, file.name, siblingPath));
   }
   async function serialize(pkg) {
     const text = JSON.stringify(await normalize(pkg));
@@ -667,7 +705,8 @@
             const prior = await handle.getFile();
             if (!prior.size || prior.size > filesMax) continue;
             const raw = JSON.parse((await prior.text()).replace(/^\uFEFF/, ''));
-            if (raw?.id !== packageId || raw.format !== format) continue;
+            if (raw?.format !== format || typeof raw.name !== 'string' ||
+                (raw.id !== packageId && fileIdentity(raw, candidate.name).id !== packageId)) continue;
             await normalize(raw);
             file = handle;
             break;
@@ -699,5 +738,5 @@
     return {method:'download', filename:name};
   }
 
-  window.SBPackage = Object.freeze({create, referenceFor, panelFor, measureLayer, setReference, hemSignature, alignHemSignature, restoreLegacySignatures, importImage, safeSvg, addImage, getLayers, setPlacement, clearOverride, groupLayers, ungroupLayers, copyLayers, removeLayer, normalize, read, serialize, pickDirectory, save});
+  window.SBPackage = Object.freeze({create, referenceFor, panelFor, panelDimensions, layerBounds, measureLayer, setReference, hemSignature, alignHemSignature, restoreLegacySignatures, importImage, safeSvg, addImage, getLayers, setPlacement, clearOverride, groupLayers, ungroupLayers, copyLayers, removeLayer, normalize, read, serialize, pickDirectory, save});
 })();
