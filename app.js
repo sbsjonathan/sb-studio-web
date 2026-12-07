@@ -2,12 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const catalog = [...window.SBUniformCatalog.entries];
-  const fabrics = [
-    { id: 'black', name: 'Preto', color: '#202123' },
-    { id: 'white', name: 'Branca', color: '#f2f1ee' },
-    { id: 'blue', name: 'Azul', color: '#364f9b' },
-    { id: 'red', name: 'Vermelho', color: '#b43c41' }
-  ];
+  const fabrics = window.Mockup.fabrics;
   const inks = [
     { id: 'original', name: 'Original' },
     { id: '#f5f1ea', name: 'Branco' },
@@ -47,7 +42,15 @@
     if(state.garment!=='short') state.material='cotton';
     if(saved.side==='back') state.side='back';
   } catch {}
-  window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'));
+  let zoom = 1, detailTimer;
+  function refreshDetail() {
+    clearTimeout(detailTimer);
+    detailTimer = setTimeout(queuePaint,100);
+  }
+  window.SBViewCamera.bind($('stage'),document.querySelector('.photo-camera'),$('studio-pan'),{
+    onZoom(scale) { zoom=scale; refreshDetail(); }
+  });
+  new ResizeObserver(refreshDetail).observe($('stage'));
   function persist(){
     try {localStorage.setItem(storageKey,JSON.stringify({...savedSettings,...state}));} catch {}
   }
@@ -182,7 +185,8 @@
     const request=++renderRequest;
     const target=renderer;
     try {
-      await target.set({fabric:state.fabric,garment:state.garment,material:effectiveMaterial(),ink:state.ink,layers:photoLayers});
+      const displayHeight=$('stage').clientHeight*zoom*(window.devicePixelRatio || 1);
+      await target.set({fabric:state.fabric,garment:state.garment,material:effectiveMaterial(),ink:state.ink,layers:photoLayers,displayHeight});
       if(request!==renderRequest || target!==renderer) return;
       if(pendingPresentation){
         const {canvas,background,caption}=pendingPresentation;

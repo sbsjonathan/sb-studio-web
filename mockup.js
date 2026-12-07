@@ -8,10 +8,15 @@
   };
 
   const fabrics = {
-    black: { rgb: [34, 35, 37], contrast: 1.4, sheen: 21 },
-    white: { rgb: [226, 225, 222], contrast: .66, sheen: 0 },
-    blue: { rgb: [37, 77, 151], contrast: 1.06, sheen: 12 },
-    red: { rgb: [166, 40, 49], contrast: 1.06, sheen: 12 }
+    black: { name:'Preto', color:'#202123', rgb:[34,35,37], contrast:1.4, sheen:21 },
+    white: { name:'Branca', color:'#f2f1ee', rgb:[226,225,222], contrast:.66, sheen:0 },
+    blue: { name:'Azul', color:'#364f9b', rgb:[37,77,151], contrast:1.06, sheen:12 },
+    red: { name:'Vermelho', color:'#b43c41', rgb:[166,40,49], contrast:1.06, sheen:12 },
+    yellow: { name:'Amarelo', color:'#e8b920', rgb:[232,185,32], contrast:.85, sheen:4 },
+    brown: { name:'Marrom', color:'#704732', rgb:[112,71,50], contrast:1.03, sheen:9 },
+    marsala: { name:'Marsala', color:'#763348', rgb:[118,51,72], contrast:1.04, sheen:9 },
+    gray: { name:'Cinza', color:'#828486', rgb:[130,132,134], contrast:.88, sheen:6 },
+    offwhite: { name:'Off-white', color:'#e5decc', rgb:[229,222,204], contrast:.68, sheen:0 }
   };
   const activeMounts = new WeakMap();
 
@@ -251,10 +256,10 @@
       const highlight = (polyester ? 0 : sheen) * Math.pow(Math.max(0, ratio - .86), 1.45);
       for (let c = 0; c < 3; c++) {
         const light = tint[c] * diffuse + highlight;
-        // Reserve white-jersey highlight detail and headroom for polyester's
+        // Reserve highlight detail in pale dyes and headroom for polyester's
         // specular reflection. The curve joins the diffuse response smoothly.
         const headroom = 248 - tint[c];
-        tones[lum * 3 + c] = fabric === 'white' && light > tint[c]
+        tones[lum * 3 + c] = tint[c] >= 196 && light > tint[c]
           ? tint[c] + headroom * (1 - Math.exp(-(light - tint[c]) / headroom))
           : light;
       }
@@ -331,7 +336,7 @@
   }
 
   function imprint(shirt, sprite, frame, ink) {
-    const { w, h, center, top, radiusX, halfWidth, box, atlas } = frame;
+    const { w, h, center, top, radiusX, halfWidth, box } = frame;
     // The historical ink mask isolates the body panel. A sleeve has its
     // own registered surface, clipped by the photograph's actual cloth mask.
     const inkMask = frame.sleeve ? shirt.mask : (shirt.bodyInkMask || shirt.printMask);
@@ -346,48 +351,58 @@
     const y1 = Math.min(shirt.top + shirt.h, top + (frame.viewHeight ?? h) + margin);
     if (x1 <= x0 || y1 <= y0) return null;
 
-    const ctx = surface(x1 - x0, y1 - y0);
+    const width = x1 - x0, height = y1 - y0;
+    // Supersample the printed patch, keeping the cloth analysis at photographic
+    // resolution. A small chest badge can then have hundreds of samples at zoom.
+    const density = Math.min(frame.inkDensity || 1, Math.sqrt(3000000/(width*height)));
+    const ctx = surface(Math.ceil(width*density), Math.ceil(height*density));
     const patch = ctx.createImageData(ctx.canvas.width, ctx.canvas.height);
+    const atlas = frame.rasterRegion
+      ? frame.rasterRegion(x0-atlasLeft,y0-atlasTop,patch.width,patch.height,density)
+      : frame.atlas;
     const output = patch.data;
     const solid = inkColor(ink);
     const stride = shirt.width;
     const radius = Math.max(1, Math.round(shirt.w * .010));
     const light = shirt.foldLight;
     const sourceX = atlas ? null : Float32Array.from({ length: patch.width }, (_, column) => {
-      const dx = x0 + column - center;
+      const dx = x0 + (column+.5)/density - .5 - center;
       return w / 2 + (radiusX ? radiusX * Math.asin(clamp(dx / radiusX, -1, 1)) : dx);
     });
 
-    for (let y = y0; y < y1; y++) {
-      let i = y * stride + x0;
-      let out = (y - y0) * patch.width * 4;
-      for (let x = x0; x < x1; x++, i++, out += 4) {
+    for (let py = 0; py < patch.height; py++) {
+      const y = Math.min(y1-1, y0 + Math.floor((py+.5)/density));
+      let out = py * patch.width * 4;
+      for (let px = 0; px < patch.width; px++, out += 4) {
+        const x = Math.min(x1-1, x0 + Math.floor((px+.5)/density));
+        const i = y * stride + x;
         const coverage = frame.useSleeveMask ? Math.max(0, shirt.mask[i] - shirt.printMask[i]) : inkMask[i];
         if (!coverage) continue;
         const col = x - atlasLeft, row = y - atlasTop;
         if (atlas && (col < 0 || col >= shirt.w || row < 0 || row >= shirt.h)) continue;
-        const pos = row * shirt.w + col;
+        const pos = frame.rasterRegion ? py * patch.width + px : row * shirt.w + col;
         let u, v;
         if (frame.registeredCloth) {
           // Adjacent pieces of artwork sample the exact same point on the cloth.
           // Photography supplies the fold shading, including across separated letters.
           const s = (atlas.us[pos] - box.x) / box.w, t = (atlas.vs[pos] - box.y) / box.h;
-          if (!(s >= 0 && s < 1 && t >= 0 && t < 1)) continue;
-          u = clamp(s * sampleW - .5, 0, sampleW - 1);
-          v = clamp(t * sampleH - .5, 0, sampleH - 1);
+          // The border also has fractional coverage when the vector's viewBox
+          // touches its ink. Include transparent samples beyond the crop.
+          u = s * sampleW - .5;
+          v = t * sampleH - .5;
+          if (!(u > -1 && u < sampleW && v > -1 && v < sampleH)) continue;
         } else {
           const xL = Math.max(0, x - radius), xR = Math.min(stride - 1, x + radius);
           const yT = Math.max(0, y - radius), yB = Math.min(shirt.height - 1, y + radius);
           const slopeX = (light[y * stride + xR] - light[y * stride + xL]) / shirt.reference;
           const slopeY = (light[yB * stride + x] - light[yT * stride + x]) / shirt.reference;
-          const localX = atlas ? (atlas.us[pos] - box.x) / box.w * w - .5 : sourceX[x - x0];
-          const localY = atlas ? (atlas.vs[pos] - box.y) / box.h * h - .5 : y - top;
+          const localX = atlas ? (atlas.us[pos] - box.x) / box.w * w - .5 : sourceX[px];
+          const localY = atlas ? (atlas.vs[pos] - box.y) / box.h * h - .5 : y0+(py+.5)/density-.5-top;
           u = localX + clamp(slopeX, -.7, .7) * shirt.w * .008;
           v = localY + clamp(slopeY, -.7, .7) * shirt.w * .005;
           if (scaledSample) {
-            if (!(u >= 0 && u < w && v >= 0 && v < h)) continue;
-            u = clamp((u + .5) * scaleX - .5, 0, sampleW - 1);
-            v = clamp((v + .5) * scaleY - .5, 0, sampleH - 1);
+            u = (u + .5) * scaleX - .5;
+            v = (v + .5) * scaleY - .5;
           }
           if (!(u >= -1 && v >= -1 && u < sampleW && v < sampleH)) continue;
         }
@@ -422,7 +437,7 @@
       }
     }
     ctx.putImageData(patch, 0, 0);
-    return { image: ctx.canvas, x: x0, y: y0 };
+    return { image: ctx.canvas, x: x0, y: y0, density };
   }
 
   async function mount(canvas, options = {}) {
@@ -475,6 +490,7 @@
     const backgrounds = new Map();
     let polyester = null;
     const artwork = new Map();
+    const vectorArt = new WeakSet();
     const aspects = new Map();
     const overlays = new Map();
     const sprites = new WeakMap();
@@ -527,16 +543,27 @@
       return src.startsWith('data:') ? src : window.PRINT_LOCAL_SOURCES?.[src] || window.PRINT_DATA?.[src] || src;
     }
 
-    function getArtwork(src, imported = false) {
-      if (!artwork.has(src)) {
-        const loading = loadImage(artSource(src)).then(image => {
+    function getArtwork(src, imported = false, svg) {
+      const key = svg || src;
+      if (!artwork.has(key)) {
+        const loading = (async () => {
+          if (svg) {
+            const url = URL.createObjectURL(new Blob([svg], {type:'image/svg+xml'}));
+            try {
+              const image = await loadImage(url);
+              vectorArt.add(image);
+              return image;
+            } catch {
+              // Older readers and SVGs with unsupported features retain their PNG preview.
+            } finally { URL.revokeObjectURL(url); }
+          }
+          const image = await loadImage(artSource(src));
           aspects.set(src, image.naturalWidth / image.naturalHeight);
-          // An immutable native-resolution bitmap prevents a catalog thumbnail from changing later resampling.
           return imported && window.createImageBitmap ? createImageBitmap(image).catch(() => image) : image;
-        }).catch(err => { artwork.delete(src); throw err; });
-        artwork.set(src, loading);
+        })().catch(err => { artwork.delete(key); throw err; });
+        artwork.set(key, loading);
       }
-      return artwork.get(src);
+      return artwork.get(key);
     }
 
     function aspectOf(layer) {
@@ -597,7 +624,8 @@
         top: Math.floor(shirt.top + view.y * shirt.h), halfWidth: view.w * shirt.w / 2,
         viewHeight: Math.ceil(view.h * shirt.h) + 1, box,
         registeredCloth, useSleeveMask:map.useSleeveMask,
-        atlas: map.inkRaster ? map.inkRaster() : map.raster(), inkOffset:map.inkOffset?.(box)
+        rasterRegion:options.studioRegistration ? (map.inkRasterRegion || map.rasterRegion) : null,
+        atlas:options.studioRegistration ? null : (map.inkRaster ? map.inkRaster() : map.raster()), inkOffset:map.inkOffset?.(box)
       };
     }
 
@@ -619,23 +647,21 @@
     }
 
     function overlay(key, art, frame, ink, imported) {
-      const stamp = [frame.w, frame.h, frame.center, frame.top, frame.radiusX, frame.box?.x, frame.box?.y, frame.box?.w, frame.box?.h, ink].join('|');
+      const stamp = [frame.w, frame.h, frame.center, frame.top, frame.radiusX, frame.box?.x, frame.box?.y, frame.box?.w, frame.box?.h, frame.inkDensity, ink].join('|');
       const previous = overlays.get(key);
       if (previous?.art === art && previous.stamp === stamp) return previous.image;
-      let width = frame.w, height = frame.h;
+      let width = Math.ceil(frame.w*(frame.inkDensity || 1)), height = Math.ceil(frame.h*(frame.inkDensity || 1));
       // A tall narrow logo can cover millions of logical pixels vertically. Keep its geometry
       // for clipping and projection, but cap the sampling buffer at 4 megapixels and 8192 px per side.
       const maxPixels = 4 * 1024 * 1024;
       if (imported && (width * height > maxPixels || Math.max(width, height) > 8192)) {
-        width = Math.min(width, art.naturalWidth || art.width, 8192);
-        height = Math.min(height, art.naturalHeight || art.height, 8192);
-        const ratio = Math.min(1, Math.sqrt(maxPixels / (width * height)));
+        const ratio = Math.min(1,8192/Math.max(width,height),Math.sqrt(maxPixels / (width * height)));
         width = Math.max(1, Math.floor(width * ratio));
         height = Math.max(1, Math.floor(height * ratio));
       }
       let sprite = previous?.art === art && previous.sprite || sprites.get(art);
       if (!sprite || sprite.width !== width || sprite.height !== height) {
-        sprite = imported ? readImportedArt(art, width, height) : readImage(art, width, height);
+        sprite = imported && !vectorArt.has(art) ? readImportedArt(art, width, height) : readImage(art, width, height);
         sprites.set(art, sprite);
       }
       const image = imprint(shirt, sprite, frame, ink);
@@ -655,13 +681,16 @@
         const key = layers[i].id ?? i, patch = overlays.get(key)?.image;
         if (!patch) continue;
         const left = Math.max(x - reach, patch.x), top = Math.max(y - reach, patch.y);
-        const right = Math.min(x + reach + 1, patch.x + patch.image.width);
-        const bottom = Math.min(y + reach + 1, patch.y + patch.image.height);
+        const right = Math.min(x + reach + 1, patch.x + Math.ceil(patch.image.width/patch.density));
+        const bottom = Math.min(y + reach + 1, patch.y + Math.ceil(patch.image.height/patch.density));
         if (right <= left || bottom <= top) continue;
-        const sample = patch.image.getContext('2d').getImageData(left - patch.x, top - patch.y, right - left, bottom - top);
+        const sx = Math.floor((left-patch.x)*patch.density), sy = Math.floor((top-patch.y)*patch.density);
+        const sample = patch.image.getContext('2d').getImageData(sx, sy,
+          Math.ceil((right-patch.x)*patch.density)-sx,Math.ceil((bottom-patch.y)*patch.density)-sy);
         for (let row = top; row < bottom; row++) {
           for (let col = left; col < right; col++) {
-            const alpha = sample.data[((row - top) * sample.width + col - left) * 4 + 3];
+            const ix=Math.floor((col+.5-patch.x)*patch.density)-sx, iy=Math.floor((row+.5-patch.y)*patch.density)-sy;
+            const alpha = sample.data[(iy*sample.width+ix)*4+3];
             const distance = (col - x) ** 2 + (row - y) ** 2;
             if (alpha > 16 && distance < closest) {
               if (distance === 0) return key;
@@ -680,7 +709,7 @@
       const layers = config.layers;
       let motif, signature, images;
       try {
-        if (layers) images = await Promise.all(layers.map(layer => getArtwork(layer.src, Boolean(layer.imageId))));
+        if (layers) images = await Promise.all(layers.map(layer => getArtwork(layer.src, Boolean(layer.imageId), options.studioRegistration && layer.svg)));
         else if (layout) [motif, signature] = await Promise.all([getArtwork(print.mainSrc), getArtwork(print.signatureSrc)]);
         else if (print?.src) motif = await getArtwork(print.src);
       } catch (error) {
@@ -702,8 +731,13 @@
       }
       const used = new Set();
       const prepared = [];
+      // Zoom, retina displays and full screen can all magnify the original
+      // photo. Bound the presentation surface without upsampling all the masks.
+      const displayDensity = options.studioRegistration
+        ? Math.min(4, Math.sqrt(8388608/(w*h)), Math.max(1, Math.ceil((config.displayHeight || h)/h*2)/2)) : 1;
       function add(key, art, frame, ink, imported = false) {
         used.add(key);
+        if (options.studioRegistration) frame.inkDensity = Math.max(2,displayDensity*1.5);
         const patch = overlay(key, art, frame, ink, imported);
         if (patch) prepared.push(patch);
       }
@@ -713,6 +747,10 @@
         if (signature) add('signature', signature, layoutFrame(signature, 1, layout.signature), config.ink);
         if (motif) add('motif', motif, layoutFrame(motif, config.scale, { ...(layout ? layout.motif : placement), ...placementOverrides, ...print.placement }), config.ink);
       }
+      const outputW=Math.round(w*displayDensity), outputH=Math.round(h*displayDensity);
+      if (canvas.width!==outputW || canvas.height!==outputH) { canvas.width=outputW;canvas.height=outputH; }
+      ctx.setTransform(outputW/w,0,0,outputH/h,0,0);
+      ctx.imageSmoothingQuality='high';
       ctx.drawImage(backgrounds.get(backgroundKey), 0, 0);
       if (options.editSurface && config.grid) {
         if (!gridOverlay) {
@@ -721,10 +759,10 @@
         }
         ctx.drawImage(gridOverlay,shirt.left,shirt.top);
       }
-      for (const patch of prepared) ctx.drawImage(patch.image, patch.x, patch.y);
+      for (const patch of prepared) ctx.drawImage(patch.image, patch.x, patch.y, patch.image.width/patch.density, patch.image.height/patch.density);
       for (const key of overlays.keys()) if (!used.has(key)) overlays.delete(key);
       if (layers) {
-        const visible = new Set(layers.map(layer => layer.src));
+        const visible = new Set(layers.map(layer => (options.studioRegistration && layer.svg) || layer.src));
         for (const src of artwork.keys()) if (!visible.has(src)) {
           artwork.delete(src);
           aspects.delete(src);
@@ -754,5 +792,5 @@
       designPoint:projection?.designPoint, photoWidth:projection?.widthAt };
   }
 
-  window.Mockup = { mount };
+  window.Mockup = {mount, fabrics:Object.entries(fabrics).map(([id,{name,color}]) => ({id,name,color}))};
 })();

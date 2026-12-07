@@ -85,34 +85,33 @@
       return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
 
-    let atlas;
-    function raster() {
-      if (atlas) return atlas;
-      const us = new Float32Array(g.w * g.h).fill(NaN), vs = new Float32Array(g.w * g.h);
+    function rasterRegion(left, top, width, height, density) {
+      const us = new Float32Array(width * height).fill(NaN), vs = new Float32Array(width * height);
       for (const t of triangles) {
         const k = t.inverse;
-        const x0 = Math.max(0, Math.floor(Math.min(t.a[2], t.b[2], t.c[2]) * g.w));
-        const y0 = Math.max(0, Math.floor(Math.min(t.a[3], t.b[3], t.c[3]) * g.h));
-        const x1 = Math.min(g.w, Math.ceil(Math.max(t.a[2], t.b[2], t.c[2]) * g.w));
-        const y1 = Math.min(g.h, Math.ceil(Math.max(t.a[3], t.b[3], t.c[3]) * g.h));
+        const x0 = Math.max(0, Math.floor((Math.min(t.a[2], t.b[2], t.c[2]) * g.w-left)*density));
+        const y0 = Math.max(0, Math.floor((Math.min(t.a[3], t.b[3], t.c[3]) * g.h-top)*density));
+        const x1 = Math.min(width, Math.ceil((Math.max(t.a[2], t.b[2], t.c[2]) * g.w-left)*density));
+        const y1 = Math.min(height, Math.ceil((Math.max(t.a[3], t.b[3], t.c[3]) * g.h-top)*density));
         for (let y = y0; y < y1; y++) {
-          const dy = (y + .5) / g.h - k.y;
+          const dy = (top+(y+.5)/density) / g.h - k.y;
           for (let x = x0; x < x1; x++) {
-            const dx = (x + .5) / g.w - k.x;
+            const dx = (left+(x+.5)/density) / g.w - k.x;
             const s = dx * k.bx + dy * k.by, r = dx * k.cx + dy * k.cy;
             if (s < -1e-8 || r < -1e-8 || s + r > 1 + 1e-8) continue;
-            const i = y * g.w + x;
+            const i = y * width + x;
             us[i] = t.a[0] + s * (t.b[0] - t.a[0]) + r * (t.c[0] - t.a[0]);
             vs[i] = t.a[1] + s * (t.b[1] - t.a[1]) + r * (t.c[1] - t.a[1]);
           }
         }
       }
-      atlas = { us, vs };
-      return atlas;
+      return { us, vs };
     }
+    let atlas;
+    const raster = () => atlas ||= rasterRegion(0,0,g.w,g.h,1);
 
     return {
-      project: (x, y) => map(x, y, false), unproject: (x, y) => map(x, y, true), viewBounds, raster,
+      project: (x, y) => map(x, y, false), unproject: (x, y) => map(x, y, true), viewBounds, raster, rasterRegion,
       includes: (x, y) => x >= u[0] && x <= u[u.length - 1] && y >= v[0] && y <= v[v.length - 1]
     };
   }
@@ -162,7 +161,7 @@
       }
       return (lo + hi) / 2;
     }
-    return {...registration, viewBounds:inkBounds, inkOffset:offset, inkRaster:surface.raster, designPoint, widthAt};
+    return {...registration, viewBounds:inkBounds, inkOffset:offset, inkRaster:surface.raster, inkRasterRegion:surface.rasterRegion, designPoint, widthAt};
   }
 
   window.GarmentProjection = { create };

@@ -216,7 +216,7 @@
       // A print 10 cm below the shoulder stays at 10 cm when trying a
       // different cut. A forearm print can thus fall beyond a short cuff.
       if (otherSleeveLength) placed.y *= panel.lengthCm/displayLength;
-      return {...placed, src:im.src, aspect:im.width / im.height,
+      return {...placed, src:im.src, svg:im.svg, aspect:im.width / im.height,
         ...(panel ? {surface:side,panelAspect:panel.widthCm/displayLength,panelLengthCm:displayLength} : {})};
     });
   }

@@ -4,15 +4,17 @@
 
   // Position is relative to the unscaled preview, so resizing or entering full screen
   // preserves the point under the pointer without changing artwork coordinates.
-  function bind(stage, plane, button, {onStart, panBackground} = {}) {
+  function bind(stage, plane, button, {onStart, panBackground, onZoom} = {}) {
     let scale=1, x=0, y=0, hand=false, gesture=null;
     const touches=new Map();
     function position(nextScale,nextX,nextY) {
+      const changed = scale !== nextScale;
       scale=nextScale;
       x=clamp(nextX,.35-scale,.65);
       y=clamp(nextY,.35-scale,.65);
       plane.style.transform='translate('+100*x+'%, '+100*y+'%) scale('+scale+')';
       plane.style.setProperty('--zoom-inverse',String(1/scale));
+      if (changed) onZoom?.(scale);
     }
     function frame() {
       const rect=plane.getBoundingClientRect();
