@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="pt-BR" data-media-cache="on-demand" data-studio="studio-a">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f6">
+  <title>SB Studio - A</title>
+  <meta name="application-name" content="SB Studio - A">
+  <meta name="apple-mobile-web-app-title" content="SB Studio - A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" href="assets/studio-a-mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/studio-a-192.png">
+  <link rel="manifest" href="studio-a.webmanifest?v=sbstampas">
+  <link rel="stylesheet" href="studio-y.css?v=poses">
+  <script defer src="media.js?app=studio-y"></script>
+  <script defer src="projection.js?app=studio-y"></script>
+  <script defer src="studio-ink-mask.js?app=studio-y"></script>
+  <script defer src="studio-body-map.js?app=studio-y"></script>
+  <script defer src="studio-sleeve-map.js?app=studio-y"></script>
+  <script defer src="physical-projection.js?app=studio-y"></script>
+  <script defer src="mockup.js?app=studio-y"></script>
+  <script defer src="views.js?app=studio-y"></script>
+  <script defer src="studio-package.js?app=studio-y"></script>
+  <script defer src="hem-legacy.js?app=studio-y"></script>
+  <script defer src="frase-legacy.js?app=studio-y-sbstampas"></script>
+  <script defer src="assets/studio-y-estampas/catalog.js"></script>
+  <script defer src="studio-y-render.js?v=poses"></script>
+  <script defer src="studio-y.js?v=poses"></script>
+</head>
+<body>
+  <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+    <symbol id="zoom-in" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.2"/><path d="m15 15 5.5 5.5M7.5 10h5m-2.5-2.5v5"/></symbol>
+    <symbol id="zoom-out" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.2"/><path d="m15 15 5.5 5.5M7.5 10h5"/></symbol>
+    <symbol id="palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 .5 18c2.7-.1 3.6-1.7 2.6-3.3-.7-1.3-.5-3.1 1.7-3.1H18c2.4 0 3.3-1.7 3-4C20.6 6 16.8 3 12 3Z"/><circle cx="7.8" cy="10.1" r=".8"/><circle cx="11.2" cy="7.5" r=".8"/><circle cx="15.7" cy="8.1" r=".8"/></symbol>
+    <symbol id="prints" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/></symbol>
+    <symbol id="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6 18 12-12"/></symbol>
+  </svg>
+  <header class="mast"><div class="mast-inner">
+    <h1><img class="mark" src="assets/studio-a-mark.svg" width="39" height="39" alt=""><span>SB Studio <i>- A</i></span></h1>
+    <button id="save-photo" class="save" type="button" disabled><svg class="icon"><use href="#download"/></svg>Salvar foto</button>
+  </div></header>
+  <main class="work">
+    <section id="preview" class="preview" style="--studio-cover:url('assets/studio-a-inicial.webp?v=sbstampas')" data-state="loading" aria-label="Prévia da camiseta">
+      <canvas id="photo" width="1536" height="1024" role="img" aria-label="Camiseta na modelo 03"></canvas>
+      <div class="photo-top">
+        <div class="sides" role="group" aria-label="Lado da camiseta">
+          <button type="button" data-side="front" aria-pressed="true">Frente</button><button type="button" data-side="back" aria-pressed="false">Costas</button>
+        </div>
+        <button id="zoom" type="button" class="glass" aria-label="Aproximar a camiseta" aria-pressed="false"><svg class="icon"><use href="#zoom-in"/></svg></button>
+      </div>
+      <div class="pose-switch" role="group" aria-label="Modelo">
+        <button type="button" data-model="03" data-plate="female" aria-pressed="true"><img src="assets/studio-a-pose-03.webp" alt="">Modelo 03</button>
+        <button type="button" data-model="04" data-plate="female-right" aria-pressed="false"><img src="assets/studio-a-pose-04.webp" alt="">Modelo 04</button>
+      </div>
+      <div id="loading" class="busy" role="status" aria-label="Preparando foto" hidden></div>
+    </section>
+    <div class="editor">
+      <div class="tabs" role="tablist" aria-label="Personalização">
+        <button id="tab-colors" type="button" role="tab" aria-selected="true" aria-controls="colors"><svg class="icon"><use href="#palette"/></svg>Cores</button>
+        <button id="tab-prints" type="button" role="tab" aria-selected="false" aria-controls="prints-panel" tabindex="-1"><svg class="icon"><use href="#prints"/></svg>Estampas</button>
+      </div>
+      <section id="colors" class="panel">
+        <div class="section-head"><h2>Cor da camiseta</h2><span id="fabric-name" class="value">Marsala</span></div>
+        <div class="fabric-grid"><div id="fabrics" class="swatches" role="group" aria-label="Cores da camiseta"></div>
+        <button type="button" class="custom" id="custom-fabric" aria-label="Cor personalizada"><span class="wheel" aria-hidden="true"></span><span class="wide-label">Cor personalizada</span><span class="short-label">Outra cor</span><svg class="icon"><use href="#right"/></svg></button></div>
+        <div id="recent" class="recent" hidden><span>Cores salvas</span><div id="recent-list" class="swatches" role="group" aria-label="Cores personalizadas salvas"></div></div>
+      </section>
+      <section id="prints-panel" class="panel">
+        <div class="section-head"><h2>Estampa</h2>
+          <button id="import" type="button" class="text-button"><svg class="icon"><use href="#plus"/></svg>Importar</button>
+          <input id="art-file" type="file" accept=".sbestampa,.sbstampa,.png,.svg,.jpg,.jpeg,.webp" hidden>
+        </div>
+        <div class="gallery" id="arts" role="group" aria-label="Estampas"></div>
+        <div class="gallery-foot"><span id="art-name" class="value"></span><div class="arrows"><button id="prev-art" type="button" aria-label="Estampa anterior"><svg class="icon"><use href="#left"/></svg></button><button id="next-art" type="button" aria-label="Próxima estampa"><svg class="icon"><use href="#right"/></svg></button></div></div>
+        <div class="ink" id="ink-tools"><h3>Cor da estampa</h3><div class="ink-options" role="group" aria-label="Cor da estampa">
+          <button type="button" data-ink="original" class="ink-original" aria-pressed="true">Original</button>
+          <button type="button" data-ink="#ffffff" class="swatch" aria-label="Estampa branca" title="Branca"><span style="--chip:#fff"></span></button>
+          <button type="button" data-ink="#222222" class="swatch" aria-label="Estampa preta" title="Preta"><span style="--chip:#222"></span></button>
+          <button type="button" id="custom-ink" class="ink-custom" aria-label="Cor personalizada da estampa" title="Cor personalizada da estampa"><span class="wheel"></span></button>
+        </div></div>
+      </section>
+    </div>
+  </main>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <dialog id="picker" aria-labelledby="picker-title">
+    <form method="dialog" id="picker-form">
+      <div class="picker-head"><h2 id="picker-title">Cor personalizada</h2><button type="button" id="cancel-color" class="icon-button" aria-label="Cancelar"><svg class="icon"><use href="#close"/></svg></button></div>
+      <div class="spectrum" id="spectrum" aria-hidden="true"><span id="cursor"></span></div>
+      <label class="hue-wrap"><span>Tom</span><input type="range" id="hue" min="0" max="359" step="1" aria-label="Tom da cor"></label>
+      <div class="picker-bottom"><div class="hex-entry"><span class="native-well"><input id="native-color" type="color" aria-label="Seletor de cor do aparelho"></span><label for="hex">HEX</label><input id="hex" type="text" aria-label="Código hexadecimal" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" required pattern="#?[0-9A-Fa-f]{6}"></div><button type="submit" id="apply-color" class="save">Usar cor</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

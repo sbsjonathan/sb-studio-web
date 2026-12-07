@@ -15,13 +15,12 @@ button:focus-visible,input:focus-visible{outline:3px solid #ab5779;outline-offse
 .mast-inner{min-height:76px;display:flex;align-items:center;justify-content:space-between;padding-top:env(safe-area-inset-top)}
 .mast h1{margin:0;display:flex;gap:12px;align-items:center;font-size:30px;line-height:1;font-weight:620;letter-spacing:-1.6px}
 .mast h1 i{font:italic 1.15em/.9 Instrument,Georgia,serif;color:var(--wine)}
-.mark{display:grid;place-items:center;width:39px;height:39px;border-radius:12px 12px 12px 3px;background:var(--wine);color:#fff6ef}
-.mark svg{width:26px;height:26px}
+.mark{display:block;width:39px;height:39px}
 .save{background:var(--wine);color:white;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;border-radius:12px;padding:0 17px;font-size:14px;font-weight:650}
 .save:hover{background:#542038}
 .work{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(345px,1fr);gap:clamp(22px,3vw,42px);padding-block:clamp(24px,4vh,43px);align-items:center}
 .preview{position:relative;isolation:isolate;overflow:hidden;min-width:0;height:clamp(510px,78svh,770px);border-radius:22px;background:#baa89b;touch-action:pan-y pinch-zoom}
-.preview:not([data-has-photo=true]):before{content:"";position:absolute;inset:0;background:url("assets/studio-y-inicial.webp?v=sbstampas") 50% 42%/cover no-repeat;transform:scale(1.05);transform-origin:51% 23%}
+.preview:not([data-has-photo=true]):before{content:"";position:absolute;inset:0;background:var(--studio-cover,url("assets/studio-y-inicial.webp?v=sbstampas")) 50% 42%/cover no-repeat;transform:scale(1.05);transform-origin:51% 23%}
 .preview:not([data-has-photo=true]) #photo{visibility:hidden}
 .preview:after{content:"";position:absolute;pointer-events:none;z-index:0;inset:69% 0 0;background:linear-gradient(transparent,rgba(32,17,17,.20))}
 #photo{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 42%;transform:scale(1.05);transform-origin:51% 23%;transition:transform .22s ease;user-select:none}
@@ -105,7 +104,7 @@ dialog::backdrop{background:#221c2026}
 @media(max-width:760px){
   .mast-inner,.work{width:auto}
   .mast-inner{min-height:58px;padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right))}
-  .mast h1{font-size:25px;gap:8px}.mark{width:32px;height:32px;border-radius:10px 10px 10px 3px}.mark svg{width:22px;height:22px}
+  .mast h1{font-size:25px;gap:8px}.mark{width:32px;height:32px}
   .save{font-size:13px;min-height:44px;padding-inline:13px}.save .icon{width:17px;height:17px}
   .work{display:block;padding:10px max(10px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));max-width:610px}
   .preview{height:clamp(228px,51svh,520px);border-radius:17px}

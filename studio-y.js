@@ -1,12 +1,17 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const api = window.StudioYRender;
-  const scene = api.create($('photo'));
-  const state = {model:'05',side:'front',fabric:'marsala',artwork:'uniforme-03',ink:'original'};
+  const studio = document.documentElement.dataset.studio || 'studio-y';
+  const api = window.SBPhotoStudioRender || window.StudioYRender;
+  const poseButtons = [...document.querySelectorAll('.pose-switch button[data-model]')];
+  const poseIds = poseButtons.map(button => button.dataset.model);
+  const poses = Object.fromEntries(poseButtons.filter(button => button.dataset.plate)
+    .map(button => [button.dataset.model,button.dataset.plate]));
+  const scene = api.create($('photo'), Object.keys(poses).length ? {models:poses} : undefined);
+  const state = {model:poseIds[0],side:'front',fabric:'marsala',artwork:'uniforme-03',ink:'original'};
   const arts = [{id:'none',name:'Sem estampa'}, ...api.catalog];
   const mobile = matchMedia('(max-width:760px)');
-  const recentKey = 'studio-y-custom-fabrics';
+  const recentKey = studio+'-custom-fabrics';
   const validHex = value => /^#[a-f\d]{6}$/i.test(value);
   let saved = [];
   try {
@@ -171,7 +176,7 @@
     if (swipe?.id!==e.pointerId) return;
     const {x,y,zoom}=swipe; swipe=null;
     const dx=Math.abs(e.clientX-x),dy=Math.abs(e.clientY-y);
-    if (!zoom && dx>55 && dx>dy*1.8) choose({model:state.model==='05'?'06':'05'});
+    if (!zoom && dx>55 && dx>dy*1.8) choose({model:poseIds[(poseIds.indexOf(state.model)+1)%poseIds.length]});
   });
   $('zoom').addEventListener('click',()=>{
     const active=$('preview').dataset.zoom!=='true';
@@ -212,7 +217,7 @@
     try {
       const image=await scene.exportPNG();
       const url=URL.createObjectURL(image), link=document.createElement('a');
-      link.href=url; link.download=`sb-studio-y-${frame.model}-${frame.side==='front'?'frente':'costas'}.png`;
+      link.href=url; link.download=`sb-${studio}-${frame.model}-${frame.side==='front'?'frente':'costas'}.png`;
       document.body.append(link); link.click(); link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),60000);
       message('Foto exportada em PNG.');

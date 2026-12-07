@@ -1,0 +1,15 @@
+{
+  "id": "./studio-a.html",
+  "start_url": "./studio-a.html",
+  "scope": "./studio-a.html",
+  "name": "SB Studio - A",
+  "short_name": "SB Studio - A",
+  "lang": "pt-BR",
+  "display": "standalone",
+  "background_color": "#faf9f6",
+  "theme_color": "#faf9f6",
+  "icons": [
+    {"src":"assets/studio-a-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"assets/studio-a-mark.svg","sizes":"any","type":"image/svg+xml"}
+  ]
+}

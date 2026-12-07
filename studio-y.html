@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR" data-media-cache="on-demand">
+<html lang="pt-BR" data-media-cache="on-demand" data-studio="studio-y">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,7 +11,7 @@
   <link rel="icon" href="assets/studio-y-mark.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/studio-y-192.png">
   <link rel="manifest" href="studio-y.webmanifest?v=sbstampas">
-  <link rel="stylesheet" href="studio-y.css?v=sbstampas">
+  <link rel="stylesheet" href="studio-y.css?v=poses">
   <script defer src="media.js?app=studio-y"></script>
   <script defer src="projection.js?app=studio-y"></script>
   <script defer src="studio-ink-mask.js?app=studio-y"></script>
@@ -24,8 +24,8 @@
   <script defer src="hem-legacy.js?app=studio-y"></script>
   <script defer src="frase-legacy.js?app=studio-y-sbstampas"></script>
   <script defer src="assets/studio-y-estampas/catalog.js"></script>
-  <script defer src="studio-y-render.js?v=sbstampas"></script>
-  <script defer src="studio-y.js?v=sbstampas"></script>
+  <script defer src="studio-y-render.js?v=poses"></script>
+  <script defer src="studio-y.js?v=poses"></script>
 </head>
 <body>
   <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -42,11 +42,11 @@
     <symbol id="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6 18 12-12"/></symbol>
   </svg>
   <header class="mast"><div class="mast-inner">
-    <h1><span class="mark" aria-hidden="true"><svg viewBox="0 0 30 30"><path d="M4 5h6l5 8 5-8h6l-9 14v6h-5v-7Z" fill="currentColor"/></svg></span><span>SB Studio <i>- Y</i></span></h1>
+    <h1><img class="mark" src="assets/studio-y-mark.svg" width="39" height="39" alt=""><span>SB Studio <i>- Y</i></span></h1>
     <button id="save-photo" class="save" type="button" disabled><svg class="icon"><use href="#download"/></svg>Salvar foto</button>
   </div></header>
   <main class="work">
-    <section id="preview" class="preview" data-state="loading" aria-label="Prévia da camiseta">
+    <section id="preview" class="preview" style="--studio-cover:url('assets/studio-y-inicial.webp?v=sbstampas')" data-state="loading" aria-label="Prévia da camiseta">
       <canvas id="photo" width="1536" height="1024" role="img" aria-label="Camiseta na modelo 05"></canvas>
       <div class="photo-top">
         <div class="sides" role="group" aria-label="Lado da camiseta">
@@ -55,8 +55,8 @@
         <button id="zoom" type="button" class="glass" aria-label="Aproximar a camiseta" aria-pressed="false"><svg class="icon"><use href="#zoom-in"/></svg></button>
       </div>
       <div class="pose-switch" role="group" aria-label="Modelo">
-        <button type="button" data-model="05" aria-pressed="true"><img src="assets/studio-y-pose-05.webp" alt="">Modelo 05</button>
-        <button type="button" data-model="06" aria-pressed="false"><img src="assets/studio-y-pose-06.webp" alt="">Modelo 06</button>
+        <button type="button" data-model="05" data-plate="photo-one" aria-pressed="true"><img src="assets/studio-y-pose-05.webp" alt="">Modelo 05</button>
+        <button type="button" data-model="06" data-plate="photo-two" aria-pressed="false"><img src="assets/studio-y-pose-06.webp" alt="">Modelo 06</button>
       </div>
       <div id="loading" class="busy" role="status" aria-label="Preparando foto" hidden></div>
     </section>

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const models = {'05':'photo-one', '06':'photo-two'};
+  const defaultModels = Object.freeze({'05':'photo-one', '06':'photo-two'});
   const catalog = window.SBStudioYCollection.map(({id,name,thumbnail,thumbnails}) => ({id,name,thumbnail,thumbnails}));
   const projects = new Map(window.SBStudioYCollection.map(entry => [entry.id,entry]));
   const imported = new Map();
@@ -19,7 +19,7 @@
         script.onload = () => {
           const record = script.studioYProject;
           if (record?.id === id && record.revision === entry.revision && record.pkg) resolve(record.pkg);
-          else reject(new Error('A coleção mudou. Reabra o SB Studio - Y para atualizar as estampas.'));
+          else reject(new Error('A coleção mudou. Reabra o simulador para atualizar as estampas.'));
         };
         script.onerror = () => reject(new Error('Não foi possível carregar '+entry.name+'.'));
         script.src = entry.src+'?v='+entry.revision;
@@ -67,8 +67,9 @@
     return {id,name:pkg.name,thumbnail:preview.toDataURL('image/png'),side};
   }
 
-  function create(canvas) {
+  function create(canvas, {models = defaultModels} = {}) {
     const target = canvas.getContext('2d',{alpha:false});
+    const firstModel = Object.keys(models)[0];
     let slot, sequence = 0, pending;
 
     function openView(model, side) {
@@ -93,7 +94,7 @@
       return next.promise;
     }
 
-    async function paint({model='05',side='front',fabric='black',artwork='none',ink='original',material='cotton'}, ticket) {
+    async function paint({model=firstModel,side='front',fabric='black',artwork='none',ink='original',material='cotton'}, ticket) {
       if (!Object.hasOwn(models,model) || !['front','back'].includes(side)) throw new Error('Escolha uma das duas poses.');
       const pose = models[model];
       const [view,pkg] = await Promise.all([openView(pose,side),getPackage(artwork)]);
@@ -131,5 +132,6 @@
     return {render,exportPNG};
   }
 
-  window.StudioYRender = Object.freeze({catalog,fabrics:window.Mockup.fabrics,create,importArt});
+  window.SBPhotoStudioRender = Object.freeze({catalog,fabrics:window.Mockup.fabrics,create,importArt});
+  window.StudioYRender = window.SBPhotoStudioRender;
 })();
