@@ -41,7 +41,8 @@
     for(let n=5;n<panel.lengthCm;n+=5)gridLines.push('M'+left+' '+(top+n*scale)+'h'+w);
     svg.innerHTML=`<defs>
       <clipPath id="${clip}"><path transform="${transform}" d="${pattern.printable}"/></clipPath>
-      <clipPath id="${clip}-outline"><path d="${pattern.outline}"/></clipPath></defs>
+      <clipPath id="${clip}-outline"><path d="${pattern.outline}"/></clipPath>
+      <filter id="${clip}-ink" color-interpolation-filters="sRGB"><feFlood flood-color="#ffffff"/><feComposite in2="SourceAlpha" operator="in"/></filter></defs>
       <rect width="${W}" height="${H}" fill="#f7f7f3"/>
       <g class="flat-piece" transform="${transform}">
         <path d="${pattern.outline}" class="flat-shell"/><g clip-path="url(#${clip}-outline)">${pattern.art}</g>
@@ -57,7 +58,11 @@
         <text transform="translate(${xDim-11} ${top+h/2}) rotate(-90)">${labelCm(panel.lengthCm)}</text>
       </g>`;
     const gridGroup=svg.querySelector('[data-grid]'),arts=svg.querySelector('[data-art]');
-    async function set({layers,grid,fabric}) {
+    async function set({layers,grid,fabric,ink='original'}) {
+      if (/^#[0-9a-f]{6}$/i.test(ink)) {
+        svg.querySelector('feFlood').setAttribute('flood-color',ink);
+        arts.setAttribute('filter','url(#'+clip+'-ink)');
+      } else arts.removeAttribute('filter');
       svg.dataset.fabric=fabric || '';
       const ticket=++request;
       const images=await Promise.all(layers.map(source));

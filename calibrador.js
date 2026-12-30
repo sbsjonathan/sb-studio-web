@@ -18,7 +18,7 @@
   let pkg, model = 'male', side = 'front', garment = 'short', scope = 'base';
   let mode = 'flat', orbit = null, leaving = false, draftTimer, ready = false, draftFailed = false;
   let libraryRevision = null;
-  let previewFabric = '';
+  let previewFabric = '', previewInk = 'original';
   let selected = new Set(), isolated = null, multi = false;
   let scene = null, viewToken = 0, paintFrame = 0, drag = null, camera;
   let dirty = false, busy = false, revision = 0, stateId = 0, savedStateId = 0;
@@ -41,7 +41,7 @@
     $('production-kit').disabled = busy || !hasArt() || !physical();
     $('open-studio').disabled = busy || !hasArt();
     $('apply-reference').disabled = busy;
-    for (const id of ['open','import','uniformes-open','package-name','group-name','model','garment','preview-fabric']) $(id).disabled = busy;
+    for (const id of ['open','import','uniformes-open','package-name','group-name','model','garment','preview-fabric','preview-ink']) $(id).disabled = busy;
     for (const button of $('side').children) button.disabled = busy;
     for (const id of ['copy','remove']) $(id).disabled = busy || !selected.size;
     $('undo').disabled = busy || !undoStack.length;
@@ -113,7 +113,7 @@
     const name=pkg.name;
     const draftPkg=copyPackage(pkg);
     if (!name.trim()) draftPkg.name='Nova estampa';
-    return window.SBMockupDraft.save({pkg:draftPkg,name,side,garment,model,mode,previewFabric,selected:[...selected],dirty,libraryRevision}).catch(()=>{
+    return window.SBMockupDraft.save({pkg:draftPkg,name,side,garment,model,mode,previewFabric,previewInk,selected:[...selected],dirty,libraryRevision}).catch(()=>{
       if(!draftFailed) saveNotice('Rascunho local indisponível. Use Salvar edição para guardar seu trabalho.');
       draftFailed=true;
     });
@@ -391,7 +391,7 @@
       ? [photoFace,'leftSleeve','rightSleeve'].flatMap(surface => surface===side ? visibleLayers() : api.getLayers(pkg,model,surface,garment))
       : visibleLayers();
     const fabric=previewFabric || (mode==='photo' ? 'black' : '');
-    return {grid,garment,fabric,ink:'original',layers};
+    return {grid,garment,fabric,ink:previewInk,layers};
   }
   function queuePaint() {
     if (!scene || paintFrame) return;
@@ -400,7 +400,7 @@
       const target = scene;
       if (!target) return;
       try {
-        if(mode==='orbit' && orbit) await orbit.update({pkg,garment,side,grid,color:previewFabric || 'white'});
+        if(mode==='orbit' && orbit) await orbit.update({pkg,garment,side,grid,ink:previewInk,color:previewFabric || 'white'});
         else await target.set(drawing());
         if (target === scene) showSelection();
       } catch (error) { if (target === scene) feedback(error.message, true); }
@@ -418,18 +418,18 @@
     refreshPanel();
     try {
       if(mode!=='photo') {
-        const mountingFabric=previewFabric;
+        const mountingFabric=previewFabric, mountingInk=previewInk;
         const drawingSurface=document.createElementNS('http://www.w3.org/2000/svg','svg');
         drawingSurface.id='preview';drawingSurface.setAttribute('aria-label','Plano de aplicação em centímetros · '+faces[side]);
         const fresh=window.SBFlatEditor.mount(drawingSurface,{side,garment,panel:panelSize()});
         if(mode==='orbit') {
           orbit ||= window.SBGarment3D.mount($('orbit-stage'),{onFallback:()=>setMode('flat')});
-          await orbit.update({pkg,garment,side,grid,color:previewFabric || 'white'});
+          await orbit.update({pkg,garment,side,grid,ink:previewInk,color:previewFabric || 'white'});
         } else await fresh.set(drawing());
         if(ticket!==viewToken) return;
         $('preview').replaceWith(drawingSurface);scene=fresh;
         $('stage').setAttribute('aria-busy','false');display($('load'),false);
-        refreshPanel();if(mountingFabric!==previewFabric) queuePaint();return;
+        refreshPanel();if(mountingFabric!==previewFabric || mountingInk!==previewInk) queuePaint();return;
       }
       const photoFace=side==='back' ? 'back' : 'front';
       await window.SB_PREPARE_MEDIA(model, photoFace, garment);
@@ -635,7 +635,8 @@
     pkg = next; libraryRevision = sourceRevision; resetHistory();
     side = Object.keys(faces).find(face => pkg.sides[face]?.length) || 'front';
     model = 'male'; garment = physical()?.garment || 'short';
-    mode = physical() ? 'flat' : 'photo'; scope = 'base'; previewFabric = '';
+    mode = physical() ? 'flat' : 'photo'; scope = 'base'; previewFabric = ''; previewInk = 'original';
+    $('preview-ink').value = previewInk;
     selected = new Set(baseLayers().length ? canvasUnit(baseLayers().at(-1).id) : []);
     $('package-name').value = pkg.name; $('model').value = model; $('garment').value = garment;
     $('preview-fabric').value = ''; $('preview-fabric-picker').dataset.fabric = '';
@@ -894,6 +895,11 @@
     $('group-name').onkeydown = e => { if (e.key==='Enter') e.target.blur(); };
     const fabricSelect=$('preview-fabric'),fabricPicker=$('preview-fabric-picker');
     fabricSelect.value=previewFabric;fabricPicker.dataset.fabric=previewFabric;
+    $('preview-ink').value=previewInk;
+    $('preview-ink').onchange=e=>{
+      previewInk=e.target.value;
+      queuePaint();scheduleDraft();
+    };
     fabricSelect.onchange=()=>{
       previewFabric=fabricSelect.value;
       fabricPicker.dataset.fabric=previewFabric;
@@ -1089,6 +1095,7 @@
         side=Object.hasOwn(faces,draft.side) && pkg.sides[draft.side] ? draft.side : 'front';
         mode=physical() && ['flat','photo','orbit'].includes(draft.mode)?draft.mode:physical()?'flat':'photo';
         selected=new Set((draft.selected||[]).filter(id=>baseLayers().some(layer=>layer.id===id)));
+        previewInk=Array.from($('preview-ink').options).some(opt=>opt.value===draft.previewInk) ? draft.previewInk : 'original';
         previewFabric=Array.from($('preview-fabric').options).some(opt=>opt.value===draft.previewFabric) ? draft.previewFabric : '';
         libraryRevision=draft.libraryRevision || null;
         dirty=Boolean(draft.dirty);stateId=++revision;savedStateId=dirty?-1:stateId;
