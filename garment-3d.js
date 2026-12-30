@@ -7,7 +7,8 @@
   const labels = {front:'Frente', back:'Costas', leftSleeve:'Manga esquerda', rightSleeve:'Manga direita'};
   const angles = {front:0, back:Math.PI, leftSleeve:Math.PI / 2, rightSleeve:-Math.PI / 2};
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-  const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49],yellow:[247,235,156]};
+  const colors = {white:[240,239,236],black:[34,35,37], blue:[37,77,151], red:[166,40,49],yellow:[247,235,156],
+    green:[32,84,71],marsala:[118,51,72],offwhite:[229,222,204]};
   // Native UV offsets sampled on the meshes at 10, 20, 30 and 37.5% of
   // panel width from the centreline. Each row follows the two armholes at
   // chest height (V=.31) or the two side seams on the lower body (V=.82).

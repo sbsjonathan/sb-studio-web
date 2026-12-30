@@ -268,6 +268,9 @@ input:hover,select:hover {
 [data-fabric="white"] {--shirt-fill:#f3f2ed;--shirt-line:#898b86;--shirt-inner:#d7d9d4;--shirt-band:#eaece7;--shirt-thread:#abadab;--shirt-fold:#dedfd9}
 [data-fabric="blue"] {--shirt-fill:#254d97;--shirt-line:#18396f;--shirt-inner:#183363;--shirt-band:#22478a;--shirt-thread:#7794bc;--shirt-fold:#214481;--shirt-grid:#e4ebf2}
 [data-fabric="red"] {--shirt-fill:#a62831;--shirt-line:#762129;--shirt-inner:#721923;--shirt-band:#98232d;--shirt-thread:#c98286;--shirt-fold:#92252e;--shirt-grid:#f5e4da}
+[data-fabric="green"] {--shirt-fill:#205447;--shirt-line:#12372f;--shirt-inner:#153930;--shirt-band:#1d493e;--shirt-thread:#77a899;--shirt-fold:#1b453b;--shirt-grid:#e3f1ec}
+[data-fabric="marsala"] {--shirt-fill:#763348;--shirt-line:#562537;--shirt-inner:#49232f;--shirt-band:#692d41;--shirt-thread:#bd889b;--shirt-fold:#672d40;--shirt-grid:#fae9ed}
+[data-fabric="offwhite"] {--shirt-fill:#e5decc;--shirt-line:#a59d88;--shirt-inner:#c3baa2;--shirt-band:#dad2be;--shirt-thread:#a69c86;--shirt-fold:#d6cfbd}
 [data-fabric="yellow"] {--shirt-fill:#f7eb9c;--shirt-line:#ae9d63;--shirt-inner:#d7c785;--shirt-band:#f1e294;--shirt-thread:#bcae79;--shirt-fold:#eee09c}
 .flat-drawing {stroke:none;fill:none;font:21px "DM Sans",sans-serif;letter-spacing:0}
 .flat-drawing .flat-piece {stroke:var(--shirt-line,#414743);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}

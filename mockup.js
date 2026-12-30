@@ -13,6 +13,7 @@
     blue: { name:'Azul', color:'#364f9b', rgb:[37,77,151], contrast:1.06, sheen:12 },
     red: { name:'Vermelho', color:'#b43c41', rgb:[166,40,49], contrast:1.06, sheen:12 },
     yellow: { name:'Amarelo claro', color:'#f7eb9c', rgb:[247,235,156], contrast:.73, sheen:2 },
+    green: { name:'Verde', color:'#205447', rgb:[32,84,71], contrast:1.05, sheen:9 },
     brown: { name:'Marrom', color:'#704732', rgb:[112,71,50], contrast:1.03, sheen:9 },
     marsala: { name:'Marsala', color:'#763348', rgb:[118,51,72], contrast:1.04, sheen:9 },
     gray: { name:'Cinza', color:'#828486', rgb:[130,132,134], contrast:.88, sheen:6 },

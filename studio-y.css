@@ -124,6 +124,7 @@ dialog::backdrop{background:#221c2026}
   #fabrics .swatch small,.short-label{display:block;font-size:10px;line-height:1.1;color:var(--soft);font-weight:550;white-space:nowrap}
   #fabrics .swatch[aria-pressed=true]:after{display:none}
   #fabrics .swatch[aria-pressed=true]>span{outline:2px solid var(--wine);outline-offset:2px}
+  .fabric-grid #custom-fabric{grid-column:1/-1;flex-direction:row;height:44px;align-items:center;justify-content:center;gap:8px;background:#f6f3f1}
   #custom-fabric .wheel{width:32px;height:32px}
   #custom-fabric .wheel:after{content:"+";display:grid;place-items:center;width:19px;height:19px;color:var(--wine);font:16px/1 DM,sans-serif}
   #custom-fabric .short-label{color:var(--wine)}
